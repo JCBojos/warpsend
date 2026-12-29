@@ -73,6 +73,7 @@ li.group{display:block;padding:0;position:relative}
 .group summary .zip{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:auto;margin:0;padding:6px 14px}
 .group summary:has(.zip){padding-right:128px}
 .group li.row{background:var(--card)}
+.group summary .peek{width:auto;min-height:36px;margin:4px 0 0;padding:4px 12px;border:1px solid var(--line);color:var(--act)}
 .group .group{background:var(--card);border:1px solid var(--line);margin-bottom:4px}
 .ask{width:min(360px,calc(100% - 32px));background:var(--card);color:var(--ink);border:2px solid var(--act);border-radius:16px;padding:20px;text-align:center}
 .ask[open]{display:flex;flex-wrap:wrap;gap:8px}
@@ -240,6 +241,16 @@ function group(list, path) {
     b.onclick = e => { e.preventDefault(); saveFolder(path); };
     head.append(b);
   }
+  const peek = el("button", "Show files");
+  peek.type = "button";
+  peek.className = "peek";
+  peek.onclick = e => {
+    e.preventDefault();
+    const open = !box.open;
+    [box, ...box.querySelectorAll("details")].forEach(d => { d.open = open; });
+  };
+  box.ontoggle = () => { peek.textContent = box.open ? "Hide files" : "Show files"; };
+  head.append(peek);
   box.append(head, ul);
   li.append(box);
   // subfolders sit above the files inside their parent
@@ -269,20 +280,9 @@ async function zipReady() {
 }
 function showZip(list, path, name, word) {
   const head = group(list, path).parentElement.querySelector("summary");
-  const line = head.querySelector(".zipname") || head.appendChild(el("small", ""));
+  const line = head.querySelector(".zipname") || head.insertBefore(el("small", ""), head.querySelector(".peek"));
   line.className = "zipname";
   line.textContent = "📦 " + name + " · " + word;
-  const b = el("button", "Show files");
-  b.style.cssText = "width:auto;min-height:36px;margin:4px 0 0;padding:4px 12px";
-  b.onclick = e => {
-    e.preventDefault();
-    const top = head.parentElement;
-    const open = !top.open;
-    [top, ...top.querySelectorAll("details")].forEach(d => { d.open = open; });
-    b.textContent = open ? "Hide files" : "Show files";
-  };
-  if (head.parentElement.open) b.textContent = "Hide files";
-  line.append(document.createElement("br"), b);
 }
 function download(blob, name) {
   const a = el("a", "");
@@ -307,7 +307,7 @@ function saveFolder(path) {
     for (const i of items) {
       i.zip = batch;
       if ((batch && i.blob) || i === job || queue.includes(i)) continue;
-      Object.assign(i, { at: 0, parts: [], saved: false, failed: false });
+      Object.assign(i, { at: 0, parts: [], saved: false, failed: false, handle: null });
       queue.push(i);
     }
   }
@@ -393,6 +393,8 @@ $("file").onchange = e => { add(e.target.files); e.target.value = ""; };
   const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
   if (entries.length) entries.forEach(walk); else add(e.dataTransfer.files);
 }));
+// a file dropped outside the box must not open it and end the session
+["dragover", "drop"].forEach(t => addEventListener(t, e => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }));
 async function walk(entry) {
   if (entry.isFile) return entry.file(f => { f.path = entry.fullPath.slice(1); add([f]); });
   const reader = entry.createReader();
@@ -408,12 +410,36 @@ new MutationObserver(() => summarize("in")).observe($("in"), { childList: true, 
 $("pick").onclick = () => $("dir").click();
 $("dir").onchange = e => { add(e.target.files); e.target.value = ""; };
 let dir = null;
+// never write over a file that is already there: photo.jpg becomes photo (2).jpg
+async function freeName(folder, name) {
+  for (let n = 1; ; n++) {
+    const next = n === 1 ? name : name.replace(/(\.[^.]*)?$/, " (" + n + ")$1");
+    try { if (!(await (await folder.getFileHandle(next)).getFile()).size) return next; }
+    catch (e) {
+      if (e.name === "NotFoundError") return next;
+      if (e.name !== "TypeMismatchError") throw e;
+    }
+  }
+}
 async function next() {
   if (job) return;
   const queued = queue.shift();
   if (queued) {
     queued.w = null; job = queued; queued.btn.disabled = true;
-    return ask();
+    queued.btn.textContent = "Download";
+    try {
+      if (queued.handle) queued.w = await queued.handle.createWritable();
+      if (job !== queued) return queued.w?.abort();
+      ask();
+    } catch (e) {
+      queued.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
+      Object.assign(queued, { failed: true, handle: null });
+      queued.btn.disabled = false;
+      batches = batches.filter(b => !b.items.includes(queued));
+      job = null;
+      next();
+    }
+    return;
   }
   if (!dir) return;
   const item = [...theirs.values()].find(i => !i.saved && !i.failed);
@@ -424,7 +450,7 @@ async function next() {
     const file = parts.pop();
     let folder = dir;
     for (const p of parts) folder = await folder.getDirectoryHandle(p, { create: true });
-    item.handle = await folder.getFileHandle(file, { create: true });
+    item.handle = await folder.getFileHandle(await freeName(folder, file), { create: true });
     item.w = await item.handle.createWritable();
     if (job !== item) return item.w.abort();
     item.btn.disabled = true;
@@ -439,7 +465,7 @@ async function next() {
 $("all").onclick = async () => {
   // computers: pick a folder once. Phones: each file goes to Downloads.
   if (!window.showDirectoryPicker) return saveFolder("");
-  try { dir = await showDirectoryPicker({ mode: "readwrite" }); next(); } catch (e) {}
+  try { dir = await showDirectoryPicker({ mode: "readwrite" }); theirs.forEach(i => { i.failed = false; }); next(); } catch (e) {}
 };
 const PIECE = 524288, AHEAD = 6;
 // Receiver resume: pieces are kept in the browser until the file is saved
@@ -592,12 +618,15 @@ async function receive(c, m) {
     item.row = makeRow("in", item.name, item.size);
     const btn = item.btn = el("button", "Download");
     btn.onclick = async () => {
-      if (job) return status("Wait for the current file to finish.");
+      if (job === item || queue.includes(item)) return;
       try {
         const handle = window.showSaveFilePicker ? await showSaveFilePicker({ suggestedName: item.name.split("/").pop() }) : null;
-        const w = handle ? await handle.createWritable() : null;
-        if (job) return;
-        item.w = w; item.handle = handle; job = item; btn.disabled = true; ask();
+        if (job === item || queue.includes(item) || item.saved) return;
+        // one file transfers at a time, the others wait their turn
+        item.handle = handle; btn.disabled = true;
+        if (job) btn.textContent = "Waiting";
+        queue.push(item);
+        next();
       } catch (e) {}
     };
     item.row.append(btn);
@@ -684,9 +713,11 @@ setInterval(() => { stop.hidden = !job; }, 200);
 stop.onclick = () => {
   const j = job;
   if (!j) return;
-  job = null; dir = null; queue.length = 0; batches = [];
+  job = null; dir = null;
+  queue.forEach(i => { i.handle = null; i.btn.disabled = false; i.btn.textContent = "Download"; });
+  queue.length = 0; batches = [];
   try { j.w?.abort().catch(() => {}); } catch (e) {}
-  Object.assign(j, { at: 0, parts: [], w: null, writing: false, zip: null });
+  Object.assign(j, { at: 0, parts: [], w: null, writing: false, zip: null, handle: null });
   drop(j);
   j.btn.disabled = false;
   j.btn.textContent = "Download";
@@ -732,6 +763,18 @@ const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "i
 for (const x of "txt md csv json log js css html php xml sql py".split(" ")) TYPES[x] = "text/plain";
 const typeOf = name => { const x = name.slice(name.lastIndexOf(".") + 1).toLowerCase(); return Object.hasOwn(TYPES, x) ? TYPES[x] : ""; };
 function addOpen(item) {
+  // a web page can't start File Explorer, but a file window can begin in the saved file's folder
+  const handle = item.handle;
+  if (handle && window.showOpenFilePicker && !item.row.querySelector(".reveal")) {
+    const r = el("button", "Show in folder");
+    r.type = "button";
+    r.className = "reveal";
+    r.onclick = async () => {
+      try { await showOpenFilePicker({ startIn: handle }); }
+      catch (e) { if (e.name !== "AbortError") status("Couldn’t show the folder: " + e.message); }
+    };
+    item.row.append(r);
+  }
   if (!typeOf(item.name) || item.row.querySelector(".open")) return;
   const b = el("button", "Open");
   b.className = "open";
@@ -836,7 +879,7 @@ if (host) {
   });
 } else $("send").onclick = () => mustAgree(() => {
   $("setup").hidden = true;
-  $("list").querySelectorAll("button").forEach(x => x.remove());
+  $("list").querySelectorAll(".x").forEach(x => x.remove());
   status("Creating link…");
   start();
   peer.on("connection", wire);
@@ -1016,7 +1059,7 @@ document.addEventListener("click", e => {
   let agreed = false;
   navigator.connection?.addEventListener?.("change", () => { agreed = false; });
   document.addEventListener("click", e => {
-    const target = e.target.closest("#in button:not(.open), #all");
+    const target = e.target.closest("#in button:not(.open, .reveal, .peek), #all");
     const type = navigator.connection?.type;
     // the offline (hotspot) copy sets window.LAN and uses no internet data
     if (!target || agreed || window.LAN || type === "wifi" || type === "ethernet") return; // skip only when Wi-Fi is confirmed
