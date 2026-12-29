@@ -123,7 +123,7 @@ li.row button:not(.x){order:1;background:var(--act);color:var(--on)}
 <p id="total"></p>
 <ul id="list"></ul>
 <ul id="in"></ul>
-<button id="all" hidden>Download all to a folder</button>
+<button id="all" hidden>Download all</button>
 <div id="setup"><button id="send">Create link</button>
 <details class="mail"><summary>Email the link too (optional)</summary><label for="to">Email addresses</label><input type="text" id="to" placeholder="ana@example.com, ben@example.com"></details></div>
 <div id="out"></div>
@@ -198,7 +198,8 @@ function group(list, path) {
 }
 const queue = [];
 function saveFolder(path) {
-  const batch = { name: path.slice(path.lastIndexOf("/") + 1), items: [...theirs.values()].filter(i => i.name.startsWith(path + "/")) };
+  // an empty path means every file
+  const batch = { path, name: path.slice(path.lastIndexOf("/") + 1) || "warpsend-files", items: [...theirs.values()].filter(i => !path || i.name.startsWith(path + "/")) };
   for (const i of batch.items) {
     i.zip = batch;
     if (i.blob || i === job) continue;
@@ -206,7 +207,6 @@ function saveFolder(path) {
     if (!queue.includes(i)) queue.push(i);
   }
   if (batch.items.every(i => i.blob)) makeZip(batch, path); else next();
-  batch.path = path;
 }
 // Uncompressed ZIP, built in the browser (limit: 4 GB and 65,535 files)
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
@@ -225,8 +225,13 @@ function record(fields) {
 async function makeZip(batch, path = batch.path) {
   const parent = path.slice(0, path.lastIndexOf("/") + 1), body = [], index = [];
   let offset = 0, size = 0;
+  const used = new Set();
   for (const item of batch.items) {
-    const name = new TextEncoder().encode(item.name.slice(parent.length).split("/").filter(p => p && p !== "." && p !== "..").join("/"));
+    let entry = item.name.slice(parent.length).split("/").filter(p => p && p !== "." && p !== "..").join("/");
+    // two files with the same name must not overwrite each other when unzipped
+    for (let n = 2, base = entry; used.has(entry.toLowerCase()); n++) entry = base.replace(/(\.[^./]*)?$/, " (" + n + ")$1");
+    used.add(entry.toLowerCase());
+    const name = new TextEncoder().encode(entry);
     const crc = await crc32(item.blob), len = item.blob.size;
     const common = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 33], [4, crc], [4, len], [4, len], [2, name.length], [2, 0]];
     body.push(record([[4, 0x04034b50], ...common]), name, item.blob);
@@ -327,6 +332,7 @@ async function next() {
   }
 }
 $("all").onclick = async () => {
+  if (!window.showDirectoryPicker) return saveFolder("");
   try { dir = await showDirectoryPicker({ mode: "readwrite" }); next(); } catch (e) {}
 };
 const PIECE = 524288, AHEAD = 6;
@@ -818,6 +824,7 @@ document.addEventListener("click", e => {
     $("drop").hidden = $("pick").hidden = guest && !connected;
     $("out").classList.toggle("quiet", connected);
     empty.hidden = !(guest && connected && !$("in").querySelector(".row"));
+    $("all").hidden = [...theirs.values()].filter(i => !i.saved && i.row.isConnected).length < 2;
   }
   update();
   setInterval(update, 300);
