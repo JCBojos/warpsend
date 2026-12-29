@@ -410,15 +410,40 @@ new MutationObserver(() => summarize("in")).observe($("in"), { childList: true, 
 $("pick").onclick = () => $("dir").click();
 $("dir").onchange = e => { add(e.target.files); e.target.value = ""; };
 let dir = null;
-// never write over a file that is already there: photo.jpg becomes photo (2).jpg
+// an empty file is only what a cancelled download left behind, so it counts as free
+async function taken(folder, name) {
+  try { return (await (await folder.getFileHandle(name)).getFile()).size > 0; }
+  catch (e) {
+    if (e.name === "NotFoundError") return false;
+    if (e.name === "TypeMismatchError") return "folder";
+    throw e;
+  }
+}
+let same = null; // the answer to reuse for the other duplicates
+function askDuplicate(name) {
+  return new Promise(done => {
+    const box = el("dialog", ""), swap = el("button", "Replace"), both = el("button", "Keep both");
+    const all = el("input", ""), label = el("label", "");
+    box.className = "ask";
+    all.type = "checkbox";
+    label.append(all, " Do this for all duplicates");
+    const pick = replace => { if (all.checked) same = replace; box.remove(); done(replace); };
+    swap.onclick = () => pick(true);
+    both.onclick = () => pick(false);
+    box.oncancel = e => e.preventDefault();
+    box.onclose = () => { if (box.isConnected) box.showModal(); };
+    box.append(el("strong", name + " already exists"), el("p", "Replace it, or keep both and rename the new one?"), label, el("br", ""), swap, both);
+    document.body.append(box);
+    box.showModal();
+  });
+}
 async function freeName(folder, name) {
-  for (let n = 1; ; n++) {
-    const next = n === 1 ? name : name.replace(/(\.[^.]*)?$/, " (" + n + ")$1");
-    try { if (!(await (await folder.getFileHandle(next)).getFile()).size) return next; }
-    catch (e) {
-      if (e.name === "NotFoundError") return next;
-      if (e.name !== "TypeMismatchError") throw e;
-    }
+  const found = await taken(folder, name);
+  if (!found) return name;
+  if (found !== "folder" && (same ?? await askDuplicate(name))) return name;
+  for (let n = 2; ; n++) {
+    const other = name.replace(/((?<=.)\.[^.]*)?$/, "-" + n + "$1");
+    if (!await taken(folder, other)) return other;
   }
 }
 async function next() {
@@ -428,12 +453,21 @@ async function next() {
     queued.w = null; job = queued; queued.btn.disabled = true;
     queued.btn.textContent = "Download";
     try {
-      if (queued.handle) queued.w = await queued.handle.createWritable();
-      if (job !== queued) return queued.w?.abort();
+      const folder = queued.folder;
+      queued.folder = null;
+      if (folder) {
+        queued.writing = true; // nothing is written or re-requested while the question is open
+        const saveAs = await freeName(folder, queued.name.split("/").pop());
+        queued.writing = false;
+        if (job !== queued) return;
+        queued.handle = await folder.getFileHandle(saveAs, { create: true });
+        queued.w = await queued.handle.createWritable();
+        if (job !== queued) return queued.w.abort();
+      }
       ask();
     } catch (e) {
       queued.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
-      Object.assign(queued, { failed: true, handle: null });
+      Object.assign(queued, { failed: true, handle: null, writing: false });
       queued.btn.disabled = false;
       batches = batches.filter(b => !b.items.includes(queued));
       job = null;
@@ -450,12 +484,17 @@ async function next() {
     const file = parts.pop();
     let folder = dir;
     for (const p of parts) folder = await folder.getDirectoryHandle(p, { create: true });
-    item.handle = await folder.getFileHandle(await freeName(folder, file), { create: true });
+    item.writing = true; // nothing is written or re-requested while the question is open
+    const saveAs = await freeName(folder, file);
+    item.writing = false;
+    if (job !== item) return;
+    item.handle = await folder.getFileHandle(saveAs, { create: true });
     item.w = await item.handle.createWritable();
     if (job !== item) return item.w.abort();
     item.btn.disabled = true;
     ask();
   } catch (e) {
+    item.writing = false;
     item.failed = true;
     item.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
     job = null;
@@ -465,7 +504,7 @@ async function next() {
 $("all").onclick = async () => {
   // computers: pick a folder once. Phones: each file goes to Downloads.
   if (!window.showDirectoryPicker) return saveFolder("");
-  try { dir = await showDirectoryPicker({ mode: "readwrite" }); theirs.forEach(i => { i.failed = false; }); next(); } catch (e) {}
+  try { dir = await showDirectoryPicker({ mode: "readwrite" }); theirs.forEach(i => { i.failed = false; }); same = null; next(); } catch (e) {}
 };
 const PIECE = 524288, AHEAD = 6;
 // Receiver resume: pieces are kept in the browser until the file is saved
@@ -620,10 +659,11 @@ async function receive(c, m) {
     btn.onclick = async () => {
       if (job === item || queue.includes(item)) return;
       try {
-        const handle = window.showSaveFilePicker ? await showSaveFilePicker({ suggestedName: item.name.split("/").pop() }) : null;
+        const folder = window.showDirectoryPicker ? await showDirectoryPicker({ id: "save", mode: "readwrite" }) : null;
         if (job === item || queue.includes(item) || item.saved) return;
         // one file transfers at a time, the others wait their turn
-        item.handle = handle; btn.disabled = true;
+        if (!job && !queue.length) same = null;
+        item.folder = folder; item.handle = null; btn.disabled = true;
         if (job) btn.textContent = "Waiting";
         queue.push(item);
         next();
@@ -714,7 +754,7 @@ stop.onclick = () => {
   const j = job;
   if (!j) return;
   job = null; dir = null;
-  queue.forEach(i => { i.handle = null; i.btn.disabled = false; i.btn.textContent = "Download"; });
+  queue.forEach(i => { i.handle = i.folder = null; i.btn.disabled = false; i.btn.textContent = "Download"; });
   queue.length = 0; batches = [];
   try { j.w?.abort().catch(() => {}); } catch (e) {}
   Object.assign(j, { at: 0, parts: [], w: null, writing: false, zip: null, handle: null });
