@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Warpsend</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#2563eb">
 <link id="favicon" rel="icon" type="image/png" href="data:,">
 <script>
 // set the theme before the page paints: saved choice first, then the device setting
@@ -159,8 +162,25 @@ footer strong{color:#fff}
 <div id="out"></div>
 <p id="status" aria-live="polite"></p>
 </main>
-<footer>Files go straight between your devices.<br>Made by <strong>Bojos</strong></footer>
+<footer>Files usually go straight between your devices.
+<details>
+<summary>Privacy</summary>
+<p>Transfers are encrypted. A public connection service introduces the two devices, and if your network blocks a direct link, files may pass through a relay server, still encrypted. The services and the other device can see your IP address. The receiving browser may keep pieces of a file in its storage so a transfer can resume.</p>
+<p><strong>Only allow devices you recognize.</strong> Check that the code matches before tapping Allow.</p>
+</details>
+Made by <strong>Bojos</strong><br><button id="install" type="button" hidden>Install app</button>
+<small id="ios" hidden>To install on iPhone or iPad: tap Share, then Add to Home Screen.</small></footer>
 <button id="theme" type="button"></button>
+<script>
+(() => {
+  const b = document.getElementById("install");
+  let offer;
+  addEventListener("beforeinstallprompt", e => { e.preventDefault(); offer = e; b.hidden = false; });
+  addEventListener("appinstalled", () => { b.hidden = true; });
+  b.onclick = () => { b.hidden = true; offer.prompt(); };
+  document.getElementById("ios").hidden = !/iPhone|iPad|iPod/.test(navigator.userAgent) || !!navigator.standalone;
+})();
+</script>
 <script>
 (() => {
   const root = document.documentElement, b = document.getElementById("theme");
@@ -178,8 +198,8 @@ footer strong{color:#fff}
   show();
 })();
 </script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js" integrity="sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k" crossorigin="anonymous"></script>
 <script>
 const mb = n => n < 1024 ? Math.round(n) + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB";
 function paint(row, at, size) {
@@ -289,7 +309,14 @@ function download(blob, name) {
   a.href = URL.createObjectURL(blob);
   a.download = name.split("/").pop(); a.click();
 }
+// without a folder to write into, downloads are held in memory
+const BIG = 500 * 1048576;
+function roomFor(items) {
+  const size = items.reduce((n, i) => n + (i.blob ? 0 : i.size), 0);
+  return size < BIG || confirm("This download is " + mb(size) + ". It is held in memory first and may crash this page, especially on a phone. Continue?");
+}
 function saveFolder(path) {
+  if (!roomFor([...theirs.values()].filter(i => path ? i.name.startsWith(path + "/") : !i.saved))) return;
   // an empty path means every file: one ZIP per top folder, loose files saved as they are
   const sets = new Map();
   for (const i of theirs.values()) {
@@ -466,7 +493,7 @@ async function next() {
       }
       ask();
     } catch (e) {
-      queued.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
+      queued.row.querySelector("small").textContent = "Couldn’t save: " + why(e);
       Object.assign(queued, { failed: true, handle: null, writing: false });
       queued.btn.disabled = false;
       batches = batches.filter(b => !b.items.includes(queued));
@@ -496,7 +523,7 @@ async function next() {
   } catch (e) {
     item.writing = false;
     item.failed = true;
-    item.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
+    item.row.querySelector("small").textContent = "Couldn’t save: " + why(e);
     job = null;
     next();
   }
@@ -507,6 +534,12 @@ $("all").onclick = async () => {
   try { dir = await showDirectoryPicker({ mode: "readwrite" }); theirs.forEach(i => { i.failed = false; }); same = null; next(); } catch (e) {}
 };
 const PIECE = 524288, AHEAD = 6;
+function why(e) {
+  if (e.name === "QuotaExceededError") return "not enough free space on this device";
+  if (e.name === "NotAllowedError") return "permission to save was not given";
+  if (e.name === "NotFoundError") return "the chosen folder was moved or deleted";
+  return e.message;
+}
 // Receiver resume: pieces are kept in the browser until the file is saved
 const db = new Promise(done => {
   if (!host) return done(null);
@@ -658,6 +691,7 @@ async function receive(c, m) {
     const btn = item.btn = el("button", "Download");
     btn.onclick = async () => {
       if (job === item || queue.includes(item)) return;
+      if (!window.showDirectoryPicker && !roomFor([item])) return;
       try {
         const folder = window.showDirectoryPicker ? await showDirectoryPicker({ id: "save", mode: "readwrite" }) : null;
         if (job === item || queue.includes(item) || item.saved) return;
@@ -685,7 +719,24 @@ async function receive(c, m) {
     // requests run ahead of what has arrived, so count only what must already be there
     v.ats.set(c.peer, m.at ? Math.max(v.ats.get(c.peer) || 0, m.at - PIECE * (AHEAD - 1)) : 0);
     paint(v.row, slowest(v), v.file.size);
-    c.send({ chunk: m.get, at: m.at, buf: await v.file.slice(m.at, m.at + 524288).arrayBuffer() });
+    let buf;
+    try { buf = await v.file.slice(m.at, m.at + 524288).arrayBuffer(); }
+    catch (e) {
+      v.row.classList.add("warn");
+      v.row.querySelector("small").textContent = "Can’t read this file. Was it moved, changed or deleted? Remove it and add it again.";
+      return c.send({ fail: m.get });
+    }
+    c.send({ chunk: m.get, at: m.at, buf });
+  } else if (m.fail) {
+    const j = job;
+    if (!j || m.fail !== j.id) return;
+    j.w?.abort().catch(() => {});
+    j.row.querySelector("small").textContent = "The sender couldn’t read this file. Ask them to add it again.";
+    Object.assign(j, { at: 0, parts: [], w: null, writing: false, handle: null, failed: true });
+    j.btn.disabled = false;
+    batches = batches.filter(b => !b.items.includes(j));
+    job = null;
+    next();
   } else if (m.done) {
     const v = mine.get(m.done);
     if (!v) return;
@@ -736,7 +787,7 @@ async function receive(c, m) {
       next();
     } catch (e) {
       if (job !== j) return;
-      j.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
+      j.row.querySelector("small").textContent = "Couldn’t save: " + why(e);
       j.failed = true;
       Object.assign(j, { at: 0, parts: [], w: null, writing: false });
       j.btn.disabled = false;
@@ -890,10 +941,15 @@ function start() {
     if (alive()) return;
     if (host && e.type === "peer-unavailable") { deadLink = true; return status("This link isn’t active. Ask the sender to keep their page open, or to send a new link."); }
     pause();
+    if (e.type === "browser-incompatible") status("This browser can’t make direct connections. Try an up-to-date Chrome, Edge, Firefox or Safari.");
+    else if (["network", "server-error", "socket-error", "socket-closed"].includes(e.type))
+      status("Can’t reach the connection service. Check your internet connection. Retrying…");
   });
   setInterval(() => {
     if (peer.destroyed) return;
     if (peer.disconnected) return peer.reconnect();
+    if (job && !job.writing && conn?.open && Date.now() - last > 15000)
+      status("No data is arriving. Ask the sender to keep their page open and their screen on.");
     if (host && !denied && conn && (!conn.open || (job && !job.writing)) && Date.now() - last > 30000) connect();
   }, 5000);
 }
@@ -906,7 +962,11 @@ function mustAgree(go) {
   box.append(el("strong", "Keep your phone on"), el("p", "Don’t lock the screen, switch apps or close this page until the transfer finishes."), ...(window.LAN ? [] : [el("p", "📶 Use Wi-Fi, not mobile data.")]), ok);
   box.oncancel = e => e.preventDefault();
   box.onclose = () => { if (box.isConnected) box.showModal(); };
-  ok.onclick = () => { awake = true; box.remove(); go(); };
+  ok.onclick = () => {
+    box.remove();
+    if (!window.Peer) return status("A needed part of the app didn’t load. Check your internet connection and reload the page.");
+    awake = true; go();
+  };
   document.body.append(box);
   box.showModal();
 }
