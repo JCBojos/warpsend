@@ -257,16 +257,13 @@ async function zipReady() {
   }
 }
 function saveFolder(path) {
-  // an empty path means every file
-  const batch = { path, name: path.slice(path.lastIndexOf("/") + 1) || "warpsend-files", items: [...theirs.values()].filter(i => !path || i.name.startsWith(path + "/")) };
-  for (const i of batch.items) {
-    i.zip = batch;
-    if (i.blob || i === job) continue;
-    Object.assign(i, { at: 0, parts: [], saved: false, failed: false });
-    if (!queue.includes(i)) queue.push(i);
+  // an empty path means every file; files are saved one by one, never zipped
+  for (const i of theirs.values()) {
+    if ((path && !i.name.startsWith(path + "/")) || i.saved || i === job || queue.includes(i)) continue;
+    Object.assign(i, { at: 0, parts: [], failed: false });
+    queue.push(i);
   }
-  batches.push(batch);
-  if (batch.items.every(i => i.blob)) zipReady(); else next();
+  next();
 }
 // Uncompressed ZIP, built in the browser (limit: 4 GB and 65,535 files)
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
@@ -392,7 +389,8 @@ async function next() {
   }
 }
 $("all").onclick = async () => {
-  return saveFolder(""); // always one ZIP
+  // computers: pick a folder once. Phones: each file goes to Downloads.
+  if (!window.showDirectoryPicker) return saveFolder("");
   try { dir = await showDirectoryPicker({ mode: "readwrite" }); next(); } catch (e) {}
 };
 const PIECE = 524288, AHEAD = 6;
@@ -535,7 +533,7 @@ async function receive(c, m) {
   }
   if (m.offer) {
     const old = theirs.get(m.offer);
-    if (old) { old.conn = c; if (job && job.id === m.offer) { job.conn = c; ask(); } return; }
+    if (old) { old.conn = c; if (old.saved) c.send({ done: old.id }); if (job && job.id === m.offer) { job.conn = c; ask(); } return; }
     const item = { id: m.offer, name: m.name, size: m.size, conn: c, at: 0, parts: [] };
     theirs.set(item.id, item);
     item.row = makeRow("in", item.name, item.size);
@@ -550,7 +548,7 @@ async function receive(c, m) {
       } catch (e) {}
     };
     item.row.append(btn);
-    $("all").hidden = !window.showDirectoryPicker;
+    $("all").hidden = false;
     const count = host ? await idb("readonly", o => o.count(span(item))) : 0;
     if (count && job !== item) {
       const have = Math.min(count * PIECE, item.size);
