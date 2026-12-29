@@ -335,7 +335,7 @@ async function next() {
   }
 }
 $("all").onclick = async () => {
-  if (!window.showDirectoryPicker) return saveFolder("");
+  return saveFolder(""); // always one ZIP
   try { dir = await showDirectoryPicker({ mode: "readwrite" }); next(); } catch (e) {}
 };
 const PIECE = 524288, AHEAD = 6;
@@ -858,6 +858,31 @@ document.addEventListener("click", e => {
   }
   update();
   setInterval(() => { update(); progress(); }, 300);
+})();
+</script>
+<script>
+// Warn before downloading when the device may be on mobile data
+(() => {
+  let agreed = false;
+  navigator.connection?.addEventListener?.("change", () => { agreed = false; });
+  document.addEventListener("click", e => {
+    const target = e.target.closest("#in button:not(.open), #all");
+    const type = navigator.connection?.type;
+    // the offline (hotspot) copy sets window.LAN and uses no internet data
+    if (!target || agreed || window.LAN || type === "wifi" || type === "ethernet") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const size = [...theirs.values()].filter(i => !i.saved && i.row.isConnected).reduce((n, i) => n + i.size, 0);
+    const box = el("dialog", ""), yes = el("button", "Continue"), no = el("button", "Not now");
+    box.className = "ask";
+    box.append(el("strong", type === "cellular" ? "You’re on mobile data" : "Are you on Wi-Fi?"),
+      el("p", "We recommend Wi-Fi. Downloading with mobile data may cost you. Files waiting: " + mb(size) + "."), yes, no);
+    yes.onclick = () => { agreed = true; box.remove(); target.click(); };
+    no.onclick = () => box.close();
+    box.onclose = () => box.remove();
+    document.body.append(box);
+    box.showModal();
+  }, true);
 })();
 </script>
 </body>
