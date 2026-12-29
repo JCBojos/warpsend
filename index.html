@@ -65,7 +65,9 @@ li.group{display:block;padding:0;position:relative}
 .group summary:has(.zip){padding-right:128px}
 .group li.row{background:var(--card)}
 .group .group{background:var(--card);border:1px solid var(--line);margin-bottom:4px}
-.ask{background:var(--tint);border:2px solid var(--act);border-radius:12px;padding:12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px}
+.ask{width:min(360px,calc(100% - 32px));background:var(--card);color:var(--ink);border:2px solid var(--act);border-radius:16px;padding:20px;text-align:center}
+.ask[open]{display:flex;flex-wrap:wrap;gap:8px}
+.ask::backdrop{background:rgb(0 0 0/.65)}
 .ask strong{width:100%}
 .ask button{flex:1;width:auto;margin:0}
 .qr{max-width:220px;margin:12px auto 0;background:#fff;border-radius:10px;overflow:hidden}
@@ -286,7 +288,25 @@ async function next() {
 $("all").onclick = async () => {
   try { dir = await showDirectoryPicker({ mode: "readwrite" }); next(); } catch (e) {}
 };
-const ask = () => { if (job && job.conn.open) { last = Date.now(); job.conn.send({ get: job.id, at: job.at }); } };
+const PIECE = 524288, AHEAD = 6;
+// keep up to AHEAD pieces requested so the line is never idle
+function fill() {
+  const j = job;
+  if (!j || !j.conn.open) return;
+  last = Date.now();
+  while (j.next < j.size && j.next < j.at + PIECE * AHEAD) {
+    j.conn.send({ get: j.id, at: j.next });
+    j.next += PIECE;
+  }
+}
+// start or resume the current file from the last byte written
+function ask() {
+  if (!job) return;
+  job.next = job.at;
+  job.pieces = new Map();
+  if (!job.size && job.conn.open) job.conn.send({ get: job.id, at: 0 });
+  fill();
+}
 function pause() {
   status("Paused, reconnecting");
   document.querySelectorAll(".row").forEach(stall);
@@ -302,13 +322,15 @@ function askToAllow(c) {
   if (blocked.has(c.peer)) return c.close();
   const allow = () => { approved.add(c.peer); c.send({ ok: true }); accept(c); };
   if (approved.has(c.peer)) return allow();
-  const box = el("div", ""), yes = el("button", "Allow"), no = el("button", "Deny");
+  const box = el("dialog", ""), yes = el("button", "Allow"), no = el("button", "Deny");
   box.className = "ask";
   box.append(el("strong", "Device " + code(c.peer) + " wants to connect"), yes, no);
   yes.onclick = () => { box.remove(); if (c.open) allow(); };
   no.onclick = () => { box.remove(); blocked.add(c.peer); c.send({ denied: true }); setTimeout(() => c.close(), 500); };
   c.on("close", () => box.remove());
-  $("card").prepend(box);
+  box.oncancel = e => e.preventDefault(); // must choose Allow or Deny
+  document.body.append(box);
+  box.showModal();
 }
 function wire(c) {
   c.on("open", () => {
@@ -358,14 +380,20 @@ async function receive(c, m) {
   } else if (m.chunk) {
     last = Date.now();
     const j = job;
-    if (!j || j.writing || m.chunk !== j.id || m.at !== j.at) return;
+    if (!j || m.chunk !== j.id || m.at < j.at) return;
+    j.pieces.set(m.at, m.buf);
+    if (j.writing) return;
     j.writing = true;
     try {
-      if (j.w) await j.w.write(m.buf); else j.parts.push(m.buf);
-      if (job !== j) return;
-      j.at += m.buf.byteLength;
+      while (j.pieces.has(j.at)) {
+        const buf = j.pieces.get(j.at);
+        j.pieces.delete(j.at);
+        if (j.w) await j.w.write(buf); else j.parts.push(buf);
+        if (job !== j) return;
+        j.at += buf.byteLength;
+      }
       paint(j.row, j.at, j.size);
-      if (j.at < j.size) { j.writing = false; return ask(); }
+      if (j.at < j.size) { j.writing = false; return fill(); }
       if (j.w) await j.w.close();
       else if (j.zip) j.blob = new Blob(j.parts);
       else {
@@ -412,6 +440,34 @@ stop.onclick = () => {
 addEventListener("beforeunload", e => {
   if (peer && (job || document.querySelector('#list .row:not(.done), #in .row[style*="--p"]:not(.done)'))) { e.preventDefault(); e.returnValue = ""; }
 });
+const overall = el("div", ""), bar = el("progress", ""), info = el("small", "");
+overall.hidden = true;
+bar.max = 100;
+overall.append(bar, info);
+$("card").append(overall);
+let run = null;
+setInterval(() => {
+  if (!job && !queue.length) { run = null; overall.hidden = true; return; }
+  run = run || { set: new Set(), t0: Date.now(), start: null };
+  const waiting = dir ? [...theirs.values()].filter(i => !i.saved && !i.failed) : queue;
+  [job, ...waiting].forEach(i => i && run.set.add(i));
+  const items = [...run.set].filter(i => i.saved || i === job || waiting.includes(i));
+  const size = items.reduce((n, i) => n + i.size, 0);
+  const got = items.reduce((n, i) => n + (i.saved ? i.size : i.at), 0);
+  run.start = run.start ?? got;
+  const speed = (got - run.start) / Math.max((Date.now() - run.t0) / 1000, 1);
+  const left = Math.ceil((size - got) / speed), pct = size ? Math.floor(got / size * 100) : 100;
+  bar.value = pct;
+  info.textContent = "Total " + pct + "%, " + mb(got) + " of " + mb(size) + (speed > 0 ? ", " + (left < 60 ? left + " s" : Math.ceil(left / 60) + " min") + " left" : "");
+  overall.hidden = false;
+}, 300);
+let lock = null, locking = false, awake = false;
+setInterval(async () => {
+  if (!awake || lock || locking || !navigator.wakeLock || document.visibilityState !== "visible") return;
+  locking = true;
+  try { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => { lock = null; }; } catch (e) {}
+  locking = false;
+}, 1000);
 function celebrate() {
   const pending = () => document.querySelector(".row:not(.done)");
   if (flying || pending()) return;
@@ -457,12 +513,25 @@ function start() {
 }
 addEventListener("offline", pause);
 addEventListener("online", () => { last = 0; });
+// both sides must accept this before anything connects
+function mustAgree(go) {
+  const box = el("dialog", ""), ok = el("button", "I understand");
+  box.className = "ask";
+  box.append(el("strong", "Keep your phone on"), el("p", "Don’t lock the screen, switch apps or close this page until the transfer finishes."), ok);
+  box.oncancel = e => e.preventDefault();
+  box.onclose = () => { if (box.isConnected) box.showModal(); };
+  ok.onclick = () => { awake = true; box.remove(); go(); };
+  document.body.append(box);
+  box.showModal();
+}
 if (host) {
   $("setup").hidden = true;
-  status("Connecting…");
-  start();
-  peer.on("open", () => { if (!conn) connect(); });
-} else $("send").onclick = () => {
+  mustAgree(() => {
+    status("Connecting…");
+    start();
+    peer.on("open", () => { if (!conn) connect(); });
+  });
+} else $("send").onclick = () => mustAgree(() => {
   $("setup").hidden = true;
   $("list").querySelectorAll("button").forEach(x => x.remove());
   status("Creating link…");
@@ -488,7 +557,7 @@ if (host) {
     }
     status("Keep this page open.");
   });
-};
+});
 </script>
 <script>
 (() => {
