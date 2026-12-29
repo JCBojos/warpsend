@@ -4,10 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Warpsend</title>
+<script>
+// set the theme before the page paints: saved choice first, then the device setting
+(() => {
+  let t; try { t = localStorage.getItem("theme"); } catch (e) {}
+  document.documentElement.dataset.theme = t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+})();
+</script>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light;--bg:#eaf0fb;--card:#fff;--ink:#14213d;--soft:#536084;--act:#2563eb;--on:#fff;--line:#c9d6f0;--tint:#f4f7fe}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d1324;--card:#172036;--ink:#e8eefc;--soft:#a4b2d4;--act:#8ab0ff;--on:#0a1533;--line:#334369;--tint:#1e2a47}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0d1324;--card:#172036;--ink:#e8eefc;--soft:#a4b2d4;--act:#8ab0ff;--on:#0a1533;--line:#334369;--tint:#1e2a47}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 'IBM Plex Sans',system-ui,sans-serif;display:grid;place-content:center;justify-items:center;grid-template-columns:minmax(0,460px);padding:20px}
 header{text-align:center;margin-bottom:20px}
@@ -47,6 +54,7 @@ li.row button.x{position:absolute;right:8px;top:50%;transform:translateY(-50%);w
 li.row button.x:hover{background:rgb(127 127 127/.25);color:var(--ink)}
 body{grid-template-columns:minmax(0,760px)}
 html{background:#070b1c}
+html[data-theme="light"]{background:#eaf0fb}
 body{isolation:isolate}
 ul#list,ul#in{max-height:45vh;overflow-y:auto;margin:8px 0}
 ul#list:empty,ul#in:empty{display:none}
@@ -115,6 +123,21 @@ li.row button:not(.x){order:1;background:var(--act);color:var(--on)}
 .sent{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;text-align:center}
 .sent progress{display:block;width:100%;margin:8px 0}
 .group summary{background-image:linear-gradient(#16a34a,#16a34a);background-repeat:no-repeat;background-position:left bottom;background-size:var(--done,0%) 4px}
+main{box-shadow:0 18px 50px rgb(0 0 0/.28);border:1px solid var(--line)}
+#drop::before{content:"⬆";display:block;width:52px;height:52px;margin:0 auto 10px;border-radius:50%;background:var(--act);color:var(--on);font-size:1.6rem;line-height:52px}
+#drop:hover{border-color:var(--act)}
+button:not(:disabled):hover,.btn:hover{filter:brightness(1.08)}
+button:not(:disabled):active{translate:0 1px}
+#theme{position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;width:44px;height:44px;min-height:44px;margin:0;padding:0;border-radius:50%;background:var(--card);color:var(--ink);border:1px solid var(--line);font-size:1.2rem;z-index:5}
+li.row button.x,.group summary .x{background:none}
+footer{margin-top:18px;text-align:center;font-size:.9rem;color:#c7d2f5;line-height:1.6}
+footer strong{color:#fff}
+:root[data-theme="light"],:root[data-theme="light"] html{background:#eaf0fb}
+:root[data-theme="light"] body{background:radial-gradient(ellipse at 20% 15%,#d9ccff 0,transparent 55%),radial-gradient(ellipse at 85% 80%,#bfdcff 0,transparent 55%),#eef3fd;background-attachment:fixed}
+:root[data-theme="light"] header h1,:root[data-theme="light"] footer strong{color:#14213d}
+:root[data-theme="light"] header p,:root[data-theme="light"] footer{color:#44527a}
+:root[data-theme="light"] main{box-shadow:0 14px 40px rgb(37 60 130/.16)}
+@media(max-width:520px){header{padding:0 48px}}
 </style>
 </head>
 <body>
@@ -132,6 +155,25 @@ li.row button:not(.x){order:1;background:var(--act);color:var(--on)}
 <div id="out"></div>
 <p id="status" aria-live="polite"></p>
 </main>
+<footer>Files go straight between your devices.<br>Made by <strong>Bojos</strong></footer>
+<button id="theme" type="button"></button>
+<script>
+(() => {
+  const root = document.documentElement, b = document.getElementById("theme");
+  const show = () => {
+    const dark = root.dataset.theme === "dark";
+    b.textContent = dark ? "☀️" : "🌙";
+    b.title = dark ? "Switch to light mode" : "Switch to dark mode";
+    b.setAttribute("aria-label", b.title);
+  };
+  b.onclick = () => {
+    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem("theme", root.dataset.theme); } catch (e) {}
+    show();
+  };
+  show();
+})();
+</script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>
@@ -163,6 +205,8 @@ function el(tag, text) { const e = document.createElement(tag); e.textContent = 
 const host = location.hash.slice(1), conns = new Set(), mine = new Map(), theirs = new Map();
 let peer, job = null, last = 0, conn, flying = false;
 const status = t => $("status").textContent = t;
+const bytesFor = (v, peerId) => v.got.has(peerId) ? v.file.size : v.ats.get(peerId) || 0;
+const slowest = v => conns.size ? Math.min(...[...conns].map(c => bytesFor(v, c.peer))) : 0;
 const offer = (c, id) => { const v = mine.get(id); c.send({ offer: id, name: v.name, size: v.file.size }); };
 const prune = () => document.querySelectorAll(".group").forEach(g => { if (!g.querySelector(".row")) g.remove(); });
 function group(list, path) {
@@ -271,7 +315,7 @@ function makeRow(list, name, size) {
 function add(files) {
   for (const file of files) {
     const id = crypto.randomUUID(), name = file.path || file.webkitRelativePath || file.name, row = makeRow("list", name, file.size);
-    mine.set(id, { file, name, row, got: new Set() });
+    mine.set(id, { file, name, row, got: new Set(), ats: new Map() });
     if (!peer || host === "") {
       const x = el("button", "✕");
       x.className = "x";
@@ -472,7 +516,7 @@ function wire(c) {
 async function receive(c, m) {
   if (m.stop) {
     const v = mine.get(m.stop);
-    if (v) { v.at = 0; v.row.classList.remove("warn", "done"); v.row.style.removeProperty("--p"); v.row.querySelector("small").textContent = "Cancelled by receiver"; }
+    if (v) { v.ats.set(c.peer, 0); v.row.classList.remove("warn", "done"); v.row.style.removeProperty("--p"); v.row.querySelector("small").textContent = "Cancelled by receiver"; }
     return;
   }
   if (m.offer) {
@@ -503,14 +547,17 @@ async function receive(c, m) {
   } else if (m.get) {
     const v = mine.get(m.get);
     if (!v) return;
-    v.at = m.at;
-    paint(v.row, m.at, v.file.size);
+    v.got.delete(c.peer);
+    // requests run ahead of what has arrived, so count only what must already be there
+    v.ats.set(c.peer, m.at ? Math.max(v.ats.get(c.peer) || 0, m.at - PIECE * (AHEAD - 1)) : 0);
+    paint(v.row, slowest(v), v.file.size);
     c.send({ chunk: m.get, at: m.at, buf: await v.file.slice(m.at, m.at + 524288).arrayBuffer() });
   } else if (m.done) {
     const v = mine.get(m.done);
     if (!v) return;
     v.got.add(c.peer);
-    if (v.got.size >= new Set([...conns].map(x => x.peer)).size) { finish(v.row, "Arrived"); celebrate(); }
+    if ([...conns].every(x => v.got.has(x.peer))) { finish(v.row, "Arrived"); celebrate(); }
+    else paint(v.row, slowest(v), v.file.size);
   } else if (m.chunk) {
     last = Date.now();
     const j = job;
@@ -668,6 +715,13 @@ function celebrate() {
     flying = false;
   }, 900);
 }
+// true while a direct connection to the other device is still working
+const alive = () => [...conns].some(c => c.open && !["disconnected", "failed", "closed"].includes(c.peerConnection?.iceConnectionState));
+// clears a "Paused" message once the direct connection is fine again
+setInterval(() => {
+  const card = document.querySelector(".peers");
+  if (card?.hidden && alive() && navigator.onLine) showPeers();
+}, 2000);
 function connect() {
   const old = conn;
   last = Date.now();
@@ -677,14 +731,14 @@ function connect() {
 }
 function start() {
   peer = new Peer();
-  peer.on("error", pause);
+  peer.on("error", () => { if (!alive()) pause(); });
   setInterval(() => {
     if (peer.destroyed) return;
     if (peer.disconnected) return peer.reconnect();
     if (host && !denied && conn && (!conn.open || (job && !job.writing)) && Date.now() - last > 30000) connect();
   }, 5000);
 }
-addEventListener("offline", pause);
+addEventListener("offline", () => { if (!window.LAN) pause(); });
 addEventListener("online", () => { last = 0; });
 // both sides must accept this before anything connects
 function mustAgree(go) {
@@ -749,7 +803,8 @@ if (host) {
       const move = calm.matches ? 0 : s.z * .04;
       const x = (s.x + time * (.012 + s.z * .03)) % 1 * w - ox * move, y = s.y * h - oy * move;
       const near = calm.matches ? 0 : Math.max(0, 1 - Math.hypot(x - px, y - py) / 140);
-      g.fillStyle = "rgba(220,230,255," + Math.min(1, .3 + s.z * .5 + near + (calm.matches ? 0 : Math.sin(time * 2 + s.x * 50) * .25)) + ")";
+      const light = document.documentElement.dataset.theme === "light";
+      g.fillStyle = (light ? "rgba(70,80,170," : "rgba(220,230,255,") + Math.min(1, .3 + s.z * .5 + near + (calm.matches ? 0 : Math.sin(time * 2 + s.x * 50) * .25)) + ")";
       g.beginPath(); g.arc(x, y, .5 + s.z * 1.3 + near * 2.5, 0, 7); g.fill();
       if (near) { g.strokeStyle = "rgba(150,180,255," + near * .6 + ")"; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke(); }
     }
@@ -831,12 +886,11 @@ document.addEventListener("click", e => {
     $("all").hidden = [...theirs.values()].filter(i => !i.saved && i.row.isConnected).length < 2;
   }
   // sender: what the receiver has downloaded; both sides: progress on each folder
-  const sent = el("div", ""), sentText = el("strong", ""), sentBar = el("progress", ""), sentSize = el("small", "");
-  sent.className = "sent"; sent.hidden = true; sentBar.max = 100;
-  sent.append(sentText, sentBar, sentSize);
+  const sent = el("div", "");
+  sent.hidden = true;
   $("list").before(sent);
   const isDone = v => v.row.classList.contains("done");
-  const have = v => guest ? (v.saved ? v.size : v.at || 0) : isDone(v) ? v.file.size : v.at || 0;
+  const have = v => guest ? (v.saved ? v.size : v.at || 0) : slowest(v);
   const full = v => guest ? v.size : v.file.size;
   const percent = items => {
     const size = items.reduce((n, v) => n + full(v), 0), got = items.reduce((n, v) => n + have(v), 0);
@@ -849,12 +903,30 @@ document.addEventListener("click", e => {
       g.querySelector("summary").style.setProperty("--done", percent(inside).pct + "%");
     });
     if (guest) return;
-    const all = percent(items), arrived = items.filter(isDone).length;
-    sent.hidden = !arrived && !all.got;
-    const finished = items.length && arrived === items.length;
-    sentText.textContent = finished ? "✓ Receiver downloaded everything" : "Receiver downloaded " + arrived + " of " + items.length + " files";
-    sentBar.value = finished ? 100 : all.pct;
-    sentSize.textContent = mb(all.got) + " of " + mb(all.size);
+    sent.hidden = !conns.size || !items.length;
+    const total = items.reduce((n, v) => n + v.file.size, 0);
+    const receivers = [...conns];
+    while (sent.children.length > receivers.length) sent.lastChild.remove();
+    receivers.forEach((c, i) => {
+      let box = sent.children[i];
+      if (!box) {
+        box = el("div", "");
+        box.className = "sent";
+        const bar = el("progress", "");
+        bar.max = 100;
+        box.append(el("strong", ""), bar, el("small", ""));
+        sent.append(box);
+      }
+      const [title, bar, info] = box.children;
+      const count = items.filter(v => v.got.has(c.peer)).length;
+      const got = items.reduce((n, v) => n + bytesFor(v, c.peer), 0);
+      const finished = items.length && count === items.length;
+      const who = String(c.label || "Receiver").slice(0, 60) + " (" + code(c.peer) + ")";
+      const text = finished ? "✓ " + who + " downloaded everything" : who + ": " + count + " of " + items.length + " files";
+      if (title.textContent !== text) title.textContent = text;
+      bar.value = finished ? 100 : total ? Math.floor(got / total * 100) : 0;
+      info.textContent = mb(got) + " of " + mb(total);
+    });
   }
   update();
   setInterval(() => { update(); progress(); }, 300);
