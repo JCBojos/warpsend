@@ -311,6 +311,12 @@ function pause() {
   status("Paused, reconnecting");
   document.querySelectorAll(".row").forEach(stall);
 }
+// Browsers don't expose the owner's device name, only its type and sometimes its model
+const ua = navigator.userAgent;
+const kind = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows PC" : /Mac/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux PC" : "Unknown device";
+const browser = /Edg/.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "browser";
+let device = kind + ", " + browser;
+navigator.userAgentData?.getHighEntropyValues(["model"]).then(d => { if (d.model) device = kind + " " + d.model + ", " + browser; }).catch(() => {});
 const approved = new Set(), blocked = new Set(), code = id => id.slice(-4).toUpperCase();
 let denied = false;
 function accept(c) {
@@ -324,7 +330,7 @@ function askToAllow(c) {
   if (approved.has(c.peer)) return allow();
   const box = el("dialog", ""), yes = el("button", "Allow"), no = el("button", "Deny");
   box.className = "ask";
-  box.append(el("strong", "Device " + code(c.peer) + " wants to connect"), yes, no);
+  box.append(el("strong", String(c.metadata?.name || "Unknown device").slice(0, 60) + " wants to connect"), el("p", "Code: " + code(c.peer)), yes, no);
   yes.onclick = () => { box.remove(); if (c.open) allow(); };
   no.onclick = () => { box.remove(); blocked.add(c.peer); c.send({ denied: true }); setTimeout(() => c.close(), 500); };
   c.on("close", () => box.remove());
@@ -335,7 +341,7 @@ function askToAllow(c) {
 function wire(c) {
   c.on("open", () => {
     if (!host) return askToAllow(c);
-    status("Waiting for approval. Your device code is " + code(peer.id));
+    status("Waiting for approval. You appear as " + device + ", code " + code(peer.id));
   });
   c.on("close", () => { if (conns.delete(c) && !conns.size && !denied) pause(); last = 0; });
   c.on("data", m => {
@@ -498,7 +504,7 @@ function celebrate() {
 function connect() {
   const old = conn;
   last = Date.now();
-  conn = peer.connect(host, { reliable: true });
+  conn = peer.connect(host, { reliable: true, metadata: { name: device } });
   if (old) { conns.delete(old); old.close(); }
   wire(conn);
 }
