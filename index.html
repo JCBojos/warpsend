@@ -289,6 +289,35 @@ $("all").onclick = async () => {
   try { dir = await showDirectoryPicker({ mode: "readwrite" }); next(); } catch (e) {}
 };
 const PIECE = 524288, AHEAD = 6;
+// Receiver resume: pieces are kept in the browser until the file is saved
+const db = new Promise(done => {
+  if (!host) return done(null);
+  try {
+    const r = indexedDB.open("warpsend", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("pieces");
+    r.onsuccess = () => done(r.result);
+    r.onerror = () => done(null);
+  } catch (e) { done(null); }
+});
+async function idb(mode, run) {
+  const d = await db;
+  if (!d) return null;
+  return new Promise(done => {
+    try {
+      const t = d.transaction("pieces", mode), r = run(t.objectStore("pieces"));
+      t.oncomplete = () => done(r ? r.result : null);
+      t.onerror = t.onabort = () => done(null);
+    } catch (e) { done(null); }
+  });
+}
+const prefix = i => host + "|" + i.id + "|";
+const span = i => IDBKeyRange.bound(prefix(i), prefix(i) + "\uffff");
+const keep = (i, at, buf) => idb("readwrite", o => { o.put({ buf, t: Date.now() }, prefix(i) + at); });
+const stored = (i, at) => idb("readonly", o => o.get(prefix(i) + at));
+const drop = i => host ? idb("readwrite", o => { o.delete(span(i)); }) : null;
+// throw away leftovers older than a day
+idb("readwrite", o => { o.openCursor().onsuccess = e => { const c = e.target.result; if (!c) return; if (Date.now() - c.value.t > 86400000) c.delete(); c.continue(); }; });
+addEventListener("pagehide", e => { if (host && !e.persisted) peer?.destroy(); });
 // keep up to AHEAD pieces requested so the line is never idle
 function fill() {
   const j = job;
@@ -300,11 +329,25 @@ function fill() {
   }
 }
 // start or resume the current file from the last byte written
-function ask() {
-  if (!job) return;
-  job.next = job.at;
-  job.pieces = new Map();
-  if (!job.size && job.conn.open) job.conn.send({ get: job.id, at: 0 });
+async function ask() {
+  const j = job;
+  if (!j || j.restoring) return;
+  j.pieces = new Map();
+  if (host && !j.at) {
+    j.restoring = j.writing = true;
+    try {
+      let saved;
+      // the last piece is always fetched again, so finishing works as usual
+      while (job === j && (saved = await stored(j, j.at)) && j.at + saved.buf.byteLength < j.size) {
+        if (j.w) await j.w.write(saved.buf); else j.parts.push(saved.buf);
+        j.at += saved.buf.byteLength;
+      }
+    } catch (e) {}
+    j.restoring = j.writing = false;
+    if (job !== j) return;
+  }
+  j.next = j.at;
+  if (!j.size && j.conn.open) j.conn.send({ get: j.id, at: 0 });
   fill();
 }
 function pause() {
@@ -373,6 +416,13 @@ async function receive(c, m) {
     };
     item.row.append(btn);
     $("all").hidden = !window.showDirectoryPicker;
+    const count = host ? await idb("readonly", o => o.count(span(item))) : 0;
+    if (count && job !== item) {
+      const have = Math.min(count * PIECE, item.size);
+      btn.textContent = "Resume";
+      item.row.style.setProperty("--p", have / item.size * 100 + "%");
+      item.row.querySelector("small").textContent = mb(have) + " of " + mb(item.size) + " kept";
+    }
   } else if (m.get) {
     const v = mine.get(m.get);
     if (!v) return;
@@ -396,6 +446,8 @@ async function receive(c, m) {
         j.pieces.delete(j.at);
         if (j.w) await j.w.write(buf); else j.parts.push(buf);
         if (job !== j) return;
+        if (host) await keep(j, j.at, buf);
+        if (job !== j) return;
         j.at += buf.byteLength;
       }
       paint(j.row, j.at, j.size);
@@ -412,7 +464,8 @@ async function receive(c, m) {
       j.btn.remove();
       finish(j.row, j.w ? "Saved" : j.zip ? "Received" : "Sent to your downloads");
       j.parts = [];
-      if (j.zip && j.zip.items.every(i => i.blob)) await makeZip(j.zip);
+      if (!j.zip) drop(j);
+      else if (j.zip.items.every(i => i.blob)) { await makeZip(j.zip); j.zip.items.forEach(drop); }
       if (j.conn.open) j.conn.send({ done: j.id });
       job = null;
       celebrate();
@@ -436,7 +489,9 @@ stop.onclick = () => {
   job = null; dir = null; queue.length = 0;
   try { j.w?.abort().catch(() => {}); } catch (e) {}
   Object.assign(j, { at: 0, parts: [], w: null, writing: false, zip: null });
+  drop(j);
   j.btn.disabled = false;
+  j.btn.textContent = "Save";
   if (!j.btn.isConnected) j.row.append(j.btn);
   j.row.classList.remove("warn");
   j.row.style.removeProperty("--p");
