@@ -112,6 +112,9 @@ button,.btn{min-height:48px}
 @media(max-width:520px){body{padding:12px}main{padding:16px}#drop{padding:26px 12px}}
 li.row button:not(.x){order:1;background:var(--act);color:var(--on)}
 #out .btn{background:var(--tint);color:var(--act)}
+.sent{border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0;text-align:center}
+.sent progress{display:block;width:100%;margin:8px 0}
+.group summary{background-image:linear-gradient(#16a34a,#16a34a);background-repeat:no-repeat;background-position:left bottom;background-size:var(--done,0%) 4px}
 </style>
 </head>
 <body>
@@ -469,7 +472,7 @@ function wire(c) {
 async function receive(c, m) {
   if (m.stop) {
     const v = mine.get(m.stop);
-    if (v) { v.row.classList.remove("warn", "done"); v.row.style.removeProperty("--p"); v.row.querySelector("small").textContent = "Cancelled by receiver"; }
+    if (v) { v.at = 0; v.row.classList.remove("warn", "done"); v.row.style.removeProperty("--p"); v.row.querySelector("small").textContent = "Cancelled by receiver"; }
     return;
   }
   if (m.offer) {
@@ -500,6 +503,7 @@ async function receive(c, m) {
   } else if (m.get) {
     const v = mine.get(m.get);
     if (!v) return;
+    v.at = m.at;
     paint(v.row, m.at, v.file.size);
     c.send({ chunk: m.get, at: m.at, buf: await v.file.slice(m.at, m.at + 524288).arrayBuffer() });
   } else if (m.done) {
@@ -644,7 +648,7 @@ function celebrate() {
   setTimeout(async () => {
     if (pending()) return flying = false;
     const card = $("card"), clear = () => {
-      document.querySelectorAll("#list .row.done").forEach(r => r.remove());
+      
       prune();
     };
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -826,8 +830,34 @@ document.addEventListener("click", e => {
     empty.hidden = !(guest && connected && !$("in").querySelector(".row"));
     $("all").hidden = [...theirs.values()].filter(i => !i.saved && i.row.isConnected).length < 2;
   }
+  // sender: what the receiver has downloaded; both sides: progress on each folder
+  const sent = el("div", ""), sentText = el("strong", ""), sentBar = el("progress", ""), sentSize = el("small", "");
+  sent.className = "sent"; sent.hidden = true; sentBar.max = 100;
+  sent.append(sentText, sentBar, sentSize);
+  $("list").before(sent);
+  const isDone = v => v.row.classList.contains("done");
+  const have = v => guest ? (v.saved ? v.size : v.at || 0) : isDone(v) ? v.file.size : v.at || 0;
+  const full = v => guest ? v.size : v.file.size;
+  const percent = items => {
+    const size = items.reduce((n, v) => n + full(v), 0), got = items.reduce((n, v) => n + have(v), 0);
+    return { size, got, pct: size ? Math.floor(got / size * 100) : 0 };
+  };
+  function progress() {
+    const items = [...(guest ? theirs : mine).values()].filter(v => v.row.isConnected);
+    document.querySelectorAll(".group").forEach(g => {
+      const inside = items.filter(v => g.contains(v.row));
+      g.querySelector("summary").style.setProperty("--done", percent(inside).pct + "%");
+    });
+    if (guest) return;
+    const all = percent(items), arrived = items.filter(isDone).length;
+    sent.hidden = !arrived && !all.got;
+    const finished = items.length && arrived === items.length;
+    sentText.textContent = finished ? "✓ Receiver downloaded everything" : "Receiver downloaded " + arrived + " of " + items.length + " files";
+    sentBar.value = finished ? 100 : all.pct;
+    sentSize.textContent = mb(all.got) + " of " + mb(all.size);
+  }
   update();
-  setInterval(update, 300);
+  setInterval(() => { update(); progress(); }, 300);
 })();
 </script>
 </body>
