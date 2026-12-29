@@ -690,7 +690,7 @@ addEventListener("online", () => { last = 0; });
 function mustAgree(go) {
   const box = el("dialog", ""), ok = el("button", "I understand");
   box.className = "ask";
-  box.append(el("strong", "Keep your phone on"), el("p", "Don’t lock the screen, switch apps or close this page until the transfer finishes."), ok);
+  box.append(el("strong", "Keep your phone on"), el("p", "Don’t lock the screen, switch apps or close this page until the transfer finishes."), ...(window.LAN ? [] : [el("p", "📶 Use Wi-Fi, not mobile data.")]), ok);
   box.oncancel = e => e.preventDefault();
   box.onclose = () => { if (box.isConnected) box.showModal(); };
   ok.onclick = () => { awake = true; box.remove(); go(); };
@@ -869,14 +869,14 @@ document.addEventListener("click", e => {
     const target = e.target.closest("#in button:not(.open), #all");
     const type = navigator.connection?.type;
     // the offline (hotspot) copy sets window.LAN and uses no internet data
-    if (!target || agreed || window.LAN || type === "wifi" || type === "ethernet") return;
+    if (!target || agreed || window.LAN || type === "wifi" || type === "ethernet") return; // skip only when Wi-Fi is confirmed
     e.preventDefault();
     e.stopImmediatePropagation();
     const size = [...theirs.values()].filter(i => !i.saved && i.row.isConnected).reduce((n, i) => n + i.size, 0);
-    const box = el("dialog", ""), yes = el("button", "Continue"), no = el("button", "Not now");
+    const box = el("dialog", ""), yes = el("button", type === "cellular" ? "Use mobile data anyway" : "I’m on Wi-Fi, continue"), no = el("button", "Not now");
     box.className = "ask";
-    box.append(el("strong", type === "cellular" ? "You’re on mobile data" : "Are you on Wi-Fi?"),
-      el("p", "We recommend Wi-Fi. Downloading with mobile data may cost you. Files waiting: " + mb(size) + "."), yes, no);
+    box.append(el("strong", type === "cellular" ? "You’re on mobile data" : "Please use Wi-Fi"),
+      el("p", "Switch to Wi-Fi before downloading. Mobile data may cost you. Files waiting: " + mb(size) + "."), yes, no);
     yes.onclick = () => { agreed = true; box.remove(); target.click(); };
     no.onclick = () => box.close();
     box.onclose = () => box.remove();
