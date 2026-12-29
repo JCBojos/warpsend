@@ -91,20 +91,41 @@ li.group{display:block;padding:0;position:relative}
 @media(prefers-reduced-motion:reduce){.linked,.pair .wire{animation:none}}
 .row button.open{order:1;background:var(--act);color:var(--on)}
 @media(max-width:520px){.row small{width:100%;margin:0}}
+.steps{display:flex;list-style:none;margin:0 0 10px;padding:0;counter-reset:s}
+.steps li{flex:1;display:block;background:none;margin:0;padding:8px 2px 0;border-top:4px solid var(--line);border-radius:0;text-align:center;font-size:.85rem;color:var(--soft);counter-increment:s}
+.steps li+li{margin-left:6px}
+.steps li::before{content:counter(s) ". "}
+.steps li.now{border-color:var(--act);color:var(--ink);font-weight:600}
+.steps li.past{border-color:#16a34a}
+.steps li.past::before{content:"✓ "}
+.hint{margin:0 0 14px;text-align:center;font-size:1.05rem;color:var(--ink)}
+.empty{text-align:center;border:1px dashed var(--line);border-radius:10px;padding:14px}
+#drop span{display:block;color:var(--soft)}
+#pick,.share~button,.quiet .btn{background:var(--tint);color:var(--act)}
+.mail{margin-top:10px;font-size:.9rem;color:var(--soft)}
+.mail summary{cursor:pointer;padding:8px 0;text-align:center}
+.qr{order:1}
+.quiet{display:none}
+#out a:not(.btn){font-size:.85rem;text-align:center;margin-top:12px}
+button,.btn{min-height:48px}
+.row button,li.row button,.group summary .zip{min-height:36px}
+@media(max-width:520px){body{padding:12px}main{padding:16px}#drop{padding:26px 12px}}
+li.row button:not(.x){order:1;background:var(--act);color:var(--on)}
+#out .btn{background:var(--tint);color:var(--act)}
 </style>
 </head>
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
-<header><h1>Warpsend</h1><p>Send files directly. Keep this page open.</p></header>
+<header><h1>Warpsend</h1><p>Send files straight to another device.</p></header>
 <main id="card">
-<label id="drop"><input id="file" type="file" multiple><strong>Choose files</strong>or drag and drop them here</label>
+<label id="drop"><input id="file" type="file" multiple><strong>Choose files</strong><span>or drag and drop them here</span></label>
 <input id="dir" type="file" webkitdirectory hidden><button id="pick">Choose a folder</button>
 <p id="total"></p>
 <ul id="list"></ul>
 <ul id="in"></ul>
-<button id="all" hidden>Save all to a folder</button>
-<div id="setup"><label for="to">Email recipients (optional)</label><input type="text" id="to" placeholder="ana@example.com, ben@example.com">
-<button id="send">Create link</button></div>
+<button id="all" hidden>Download all to a folder</button>
+<div id="setup"><button id="send">Create link</button>
+<details class="mail"><summary>Email the link too (optional)</summary><label for="to">Email addresses</label><input type="text" id="to" placeholder="ana@example.com, ben@example.com"></details></div>
 <div id="out"></div>
 <p id="status" aria-live="polite"></p>
 </main>
@@ -451,7 +472,7 @@ async function receive(c, m) {
     const item = { id: m.offer, name: m.name, size: m.size, conn: c, at: 0, parts: [] };
     theirs.set(item.id, item);
     item.row = makeRow("in", item.name, item.size);
-    const btn = item.btn = el("button", "Save");
+    const btn = item.btn = el("button", "Download");
     btn.onclick = async () => {
       if (job) return status("Wait for the current file to finish.");
       try {
@@ -539,7 +560,7 @@ stop.onclick = () => {
   Object.assign(j, { at: 0, parts: [], w: null, writing: false, zip: null });
   drop(j);
   j.btn.disabled = false;
-  j.btn.textContent = "Save";
+  j.btn.textContent = "Download";
   if (!j.btn.isConnected) j.row.append(j.btn);
   j.row.classList.remove("warn");
   j.row.style.removeProperty("--p");
@@ -567,7 +588,7 @@ setInterval(() => {
   const speed = (got - run.start) / Math.max((Date.now() - run.t0) / 1000, 1);
   const left = Math.ceil((size - got) / speed), pct = size ? Math.floor(got / size * 100) : 100;
   bar.value = pct;
-  info.textContent = "Total " + pct + "%, " + mb(got) + " of " + mb(size) + (speed > 0 ? ", " + (left < 60 ? left + " s" : Math.ceil(left / 60) + " min") + " left" : "");
+  info.textContent = "Total " + pct + "%, " + mb(got) + " of " + mb(size) + (speed > 0 && Date.now() - run.t0 > 2000 ? ", " + (left < 60 ? left + " s" : Math.ceil(left / 60) + " min") + " left" : "");
   overall.hidden = false;
 }, 300);
 let lock = null, locking = false, awake = false;
@@ -751,6 +772,56 @@ document.addEventListener("click", e => {
     d.style.overflow = "";
   };
 });
+</script>
+<script>
+// Guidance: shows where you are and what to do next, for sender and receiver
+(() => {
+  const card = $("card"), guest = !!host;
+  document.body.dataset.role = guest ? "receiver" : "sender";
+  const names = guest ? ["Open link", "Get allowed", "Download"] : ["Add files", "Share link", "Send"];
+  const steps = el("ol", ""), hint = el("p", ""), empty = el("p", "No files yet. Files from the sender will appear here.");
+  steps.className = "steps"; hint.className = "hint"; empty.className = "empty"; empty.hidden = true;
+  steps.append(...names.map(n => el("li", n)));
+  card.prepend(steps, hint);
+  $("in").before($("all"), empty);
+  if (guest) $("drop").querySelector("strong").textContent = "Send files back";
+
+  new MutationObserver(() => {
+    const link = $("out").querySelector("a");
+    if (!link || !navigator.share || $("out").querySelector(".share")) return;
+    const b = el("button", "Share link");
+    b.className = "share";
+    b.onclick = () => navigator.share({ title: "Warpsend", url: link.href }).catch(() => {});
+    link.after(b);
+  }).observe($("out"), { childList: true });
+
+  function update() {
+    const connected = conns.size > 0, linked = !!$("out").querySelector("a"), files = !!$("list").querySelector(".row");
+    let at, text;
+    if (guest) {
+      at = connected ? 2 : peer ? 1 : 0;
+      text = denied ? "The sender didn’t allow this device. Ask them for a new link."
+        : connected ? "Tap Download next to a file. You can also send files back."
+        : peer ? "Ask the sender to tap Allow." : "Read the message, then tap I understand.";
+    } else {
+      at = connected ? 2 : linked || peer ? 1 : 0;
+      text = connected ? "Add more files any time. The other person taps Download."
+        : linked ? "Share the link or QR code. Then tap Allow when they join."
+        : peer ? "Making your link…"
+        : files ? "Ready. Tap Create link." : "Choose files or a folder to begin.";
+    }
+    [...steps.children].forEach((li, i) => {
+      li.className = i < at ? "past" : i === at ? "now" : "";
+      i === at ? li.setAttribute("aria-current", "step") : li.removeAttribute("aria-current");
+    });
+    if (hint.textContent !== text) hint.textContent = text;
+    $("drop").hidden = $("pick").hidden = guest && !connected;
+    $("out").classList.toggle("quiet", connected);
+    empty.hidden = !(guest && connected && !$("in").querySelector(".row"));
+  }
+  update();
+  setInterval(update, 300);
+})();
 </script>
 </body>
 </html>
