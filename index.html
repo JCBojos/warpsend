@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Warpsend</title>
+<link id="favicon" rel="icon" type="image/png" href="data:,">
 <script>
 // set the theme before the page paints: saved choice first, then the device setting
 (() => {
@@ -246,6 +247,15 @@ function group(list, path) {
   return ul;
 }
 const queue = [];
+let batches = [];
+async function zipReady() {
+  const ready = batches.filter(b => b.items.every(i => i.blob));
+  batches = batches.filter(b => !ready.includes(b));
+  for (const b of ready) {
+    await makeZip(b);
+    b.items.filter(i => !batches.some(o => o.items.includes(i))).forEach(drop);
+  }
+}
 function saveFolder(path) {
   // an empty path means every file
   const batch = { path, name: path.slice(path.lastIndexOf("/") + 1) || "warpsend-files", items: [...theirs.values()].filter(i => !path || i.name.startsWith(path + "/")) };
@@ -255,7 +265,8 @@ function saveFolder(path) {
     Object.assign(i, { at: 0, parts: [], saved: false, failed: false });
     if (!queue.includes(i)) queue.push(i);
   }
-  if (batch.items.every(i => i.blob)) makeZip(batch, path); else next();
+  batches.push(batch);
+  if (batch.items.every(i => i.blob)) zipReady(); else next();
 }
 // Uncompressed ZIP, built in the browser (limit: 4 GB and 65,535 files)
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
@@ -459,7 +470,7 @@ const browser = /Edg/.test(ua) ? "Edge" : /SamsungBrowser/.test(ua) ? "Samsung I
 let device = kind + ", " + browser;
 navigator.userAgentData?.getHighEntropyValues(["model"]).then(d => { if (d.model) device = kind + " " + d.model + ", " + browser; }).catch(() => {});
 const approved = new Set(), blocked = new Set(), code = id => id.slice(-4).toUpperCase();
-let denied = false;
+let denied = false, deadLink = false;
 const peers = el("div", "");
 peers.className = "peers";
 peers.setAttribute("aria-live", "polite");
@@ -484,6 +495,7 @@ function showPeers() {
   $("status").hidden = !!conns.size;
 }
 function accept(c) {
+  deadLink = false;
   conns.add(c);
   status("Connected. You can both send files.");
   showPeers();
@@ -579,7 +591,11 @@ async function receive(c, m) {
       }
       paint(j.row, j.at, j.size);
       if (j.at < j.size) { j.writing = false; return fill(); }
-      if (j.w) await j.w.close();
+      if (j.w) {
+        await j.w.close();
+        // a ZIP was requested while this file was being saved to disk
+        if (j.zip && j.handle) j.blob = await j.handle.getFile();
+      }
       else if (j.zip) j.blob = new Blob(j.parts);
       else {
         j.blob = new Blob(j.parts);
@@ -591,8 +607,8 @@ async function receive(c, m) {
       j.btn.remove();
       finish(j.row, j.w ? "Saved" : j.zip ? "Received" : "Sent to your downloads");
       j.parts = [];
-      if (!j.zip) drop(j);
-      else if (j.zip.items.every(i => i.blob)) { await makeZip(j.zip); j.zip.items.forEach(drop); }
+      if (!batches.some(b => b.items.includes(j))) drop(j);
+      await zipReady();
       if (j.conn.open) j.conn.send({ done: j.id });
       job = null;
       addOpen(j);
@@ -602,6 +618,9 @@ async function receive(c, m) {
       if (job !== j) return;
       j.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
       j.failed = true;
+      Object.assign(j, { at: 0, parts: [], w: null, writing: false });
+      j.btn.disabled = false;
+      batches = batches.filter(b => !b.items.includes(j));
       job = null;
       next();
     }
@@ -614,7 +633,7 @@ setInterval(() => { stop.hidden = !job; }, 200);
 stop.onclick = () => {
   const j = job;
   if (!j) return;
-  job = null; dir = null; queue.length = 0;
+  job = null; dir = null; queue.length = 0; batches = [];
   try { j.w?.abort().catch(() => {}); } catch (e) {}
   Object.assign(j, { at: 0, parts: [], w: null, writing: false, zip: null });
   drop(j);
@@ -733,7 +752,11 @@ function connect() {
 }
 function start() {
   peer = new Peer();
-  peer.on("error", () => { if (!alive()) pause(); });
+  peer.on("error", e => {
+    if (alive()) return;
+    if (host && e.type === "peer-unavailable") { deadLink = true; return status("This link isn’t active. Ask the sender to keep their page open, or to send a new link."); }
+    pause();
+  });
   setInterval(() => {
     if (peer.destroyed) return;
     if (peer.disconnected) return peer.reconnect();
@@ -869,7 +892,7 @@ document.addEventListener("click", e => {
       at = connected ? 2 : peer ? 1 : 0;
       text = denied ? "The sender didn’t allow this device. Ask them for a new link."
         : connected ? "Tap Download next to a file. You can also send files back."
-        : peer ? "Ask the sender to tap Allow." : "Read the message, then tap I understand.";
+        : deadLink ? "Can’t reach the sender." : peer ? "Ask the sender to tap Allow." : "Read the message, then tap I understand.";
     } else {
       at = connected ? 2 : linked || peer ? 1 : 0;
       text = connected ? "Add more files any time. The other person taps Download."
@@ -901,8 +924,10 @@ document.addEventListener("click", e => {
   function progress() {
     const items = [...(guest ? theirs : mine).values()].filter(v => v.row.isConnected);
     document.querySelectorAll(".group").forEach(g => {
-      const inside = items.filter(v => g.contains(v.row));
-      g.querySelector("summary").style.setProperty("--done", percent(inside).pct + "%");
+      const inside = [...mine.values(), ...theirs.values()].filter(v => g.contains(v.row));
+      const size = inside.reduce((n, v) => n + (v.file ? v.file.size : v.size), 0);
+      const got = inside.reduce((n, v) => n + (v.file ? slowest(v) : v.saved ? v.size : v.at), 0);
+      g.querySelector("summary").style.setProperty("--done", (size ? got / size * 100 : 0) + "%");
     });
     if (guest) return;
     sent.hidden = !conns.size || !items.length;
@@ -957,6 +982,45 @@ document.addEventListener("click", e => {
     document.body.append(box);
     box.showModal();
   }, true);
+})();
+</script>
+<script>
+// Tab icon, with a red badge for things that happened while you were on another tab
+(() => {
+  let unread = 0;
+  const icon = document.getElementById("favicon");
+  function draw() {
+    const c = document.createElement("canvas"), g = c.getContext("2d");
+    c.width = c.height = 64;
+    g.fillStyle = "#2563eb";
+    g.beginPath(); g.arc(32, 32, 31, 0, 7); g.fill();
+    g.font = "36px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("🚀", 32, 35);
+    if (unread) {
+      g.fillStyle = "#dc2626";
+      g.beginPath(); g.arc(46, 18, 18, 0, 7); g.fill();
+      g.fillStyle = "#fff"; g.font = "bold 26px system-ui, sans-serif";
+      g.fillText(unread > 9 ? "9+" : String(unread), 46, 20);
+    }
+    icon.href = c.toDataURL("image/png");
+    document.title = unread ? "(" + unread + ") Warpsend" : "Warpsend";
+  }
+  // what counts as news: a request to connect, a connection, new files, finished files
+  const state = () => [
+    document.querySelectorAll("dialog.ask").length,
+    conns.size,
+    theirs.size,
+    [...mine.values()].filter(v => v.row.classList.contains("done")).length,
+    [...theirs.values()].filter(v => v.saved).length
+  ];
+  let before = state();
+  setInterval(() => {
+    const now = state(), news = now.reduce((n, v, i) => n + Math.max(0, v - before[i]), 0);
+    before = now;
+    if (news && document.hidden) { unread += news; draw(); }
+  }, 500);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && unread) { unread = 0; draw(); } });
+  draw();
 })();
 </script>
 </body>
