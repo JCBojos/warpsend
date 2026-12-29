@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Warpsend</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eaf0fb;--card:#fff;--ink:#14213d;--soft:#536084;--act:#2563eb;--on:#fff;--line:#c9d6f0;--tint:#f4f7fe}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d1324;--card:#172036;--ink:#e8eefc;--soft:#a4b2d4;--act:#8ab0ff;--on:#0a1533;--line:#334369;--tint:#1e2a47}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 'IBM Plex Sans',system-ui,sans-serif;display:grid;place-content:center;justify-items:center;grid-template-columns:minmax(0,460px);padding:20px}
+header{text-align:center;margin-bottom:20px}
+h1{font-size:clamp(1.8rem,7vw,2.6rem);line-height:1.15;margin:0}
+p{color:var(--soft);margin:8px 0}
+main{width:100%;background:var(--card);border-radius:20px;padding:22px}
+#drop{display:block;background:var(--tint);border:2px dashed var(--line);border-radius:14px;padding:38px 16px;text-align:center;cursor:pointer}
+#drop strong{display:block;font-size:1.2rem;color:var(--act)}
+#drop.over,#drop:focus-within{border-color:var(--act)}
+#file{position:absolute;opacity:0;width:1px}
+ul{list-style:none;padding:0}
+li{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--tint);border-radius:10px;padding:8px 12px;margin-bottom:6px;overflow-wrap:anywhere}
+input[type=text]{width:100%;font:inherit;padding:12px;margin-top:4px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+button,.btn{display:block;width:100%;font:600 1rem 'IBM Plex Sans',system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer;border:0;border-radius:10px;background:var(--act);color:var(--on);padding:13px;margin-top:12px;overflow-wrap:anywhere}
+button:disabled{opacity:.45;cursor:default}
+li button{width:auto;margin:0;padding:2px 6px;background:none;color:var(--soft)}
+#out a:not(.btn){display:block;color:var(--act);overflow-wrap:anywhere;background:var(--tint);padding:10px;border-radius:10px}
+progress{width:100%;height:8px;accent-color:var(--act)}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+body{font-variant-numeric:tabular-nums}
+#drop{transition:transform .15s}#drop.over{transform:scale(1.03);border-style:solid}
+li.row{position:relative;isolation:isolate;overflow:hidden;flex-wrap:wrap;gap:4px 12px}
+li.row::before{content:"";position:absolute;z-index:-1;top:0;bottom:0;left:0;width:var(--p,0%);background:rgb(37 99 235/.15);border-bottom:3px solid #2563eb;transition:width .3s linear,background-color .3s}
+li.warn::before{background:rgb(217 119 6/.18);border-color:#d97706}
+li.done::before{background:rgb(22 163 74/.18);border-color:#16a34a}
+.row small{width:100%;color:var(--soft)}
+.row button,li.row button{width:auto;margin:0;padding:4px 12px}
+.check{width:22px;height:22px;fill:none;stroke:#16a34a;stroke-width:3;stroke-dasharray:30;animation:draw .3s ease-out}
+@keyframes draw{from{stroke-dashoffset:30}}
+@media(prefers-reduced-motion:reduce){#drop,li.row::before{transition:none}#drop.over{transform:none}.check{animation:none}}
+body{background:radial-gradient(ellipse at 20% 15%,#3b2175 0,transparent 55%),radial-gradient(ellipse at 85% 80%,#0f3d7a 0,transparent 55%),#070b1c;background-attachment:fixed}
+header h1{color:#fff}header p{color:#c7d2f5}
+#sky{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+#in:not(:empty)::before{content:"Files for you";font-weight:600}
+li.row:has(.x){padding-right:52px}
+li.row button.x{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:36px;height:36px;padding:0;border-radius:50%}
+li.row button.x:hover{background:rgb(127 127 127/.25);color:var(--ink)}
+body{grid-template-columns:minmax(0,760px)}
+html{background:#070b1c}
+body{isolation:isolate}
+ul#list,ul#in{max-height:45vh;overflow-y:auto;margin:8px 0}
+ul#list:empty,ul#in:empty{display:none}
+li.row{padding-top:5px;padding-bottom:5px;gap:0 8px;margin-bottom:4px;line-height:1.35}
+.row span,.row em{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+.row span{font-weight:600;flex:1}
+.row em{order:1;font-style:normal;font-size:.8rem;color:var(--soft)}
+.row small{order:2;width:auto;margin-left:auto;font-size:.8rem}
+li.group{display:block;padding:0;position:relative}
+.group details{width:100%}
+.group summary{cursor:pointer;padding:10px 52px 10px 12px;position:relative}
+.group summary small{display:block;color:var(--soft)}
+.group summary .x{position:absolute;right:8px;top:12px;width:36px;height:36px;margin:0;padding:0;border-radius:50%;background:none;color:var(--soft)}
+.group ul{margin:0;padding:0 6px 6px}
+.group summary .zip{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:auto;margin:0;padding:6px 14px}
+.group summary:has(.zip){padding-right:128px}
+.group li.row{background:var(--card)}
+.group .group{background:var(--card);border:1px solid var(--line);margin-bottom:4px}
+.ask{background:var(--tint);border:2px solid var(--act);border-radius:12px;padding:12px;margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px}
+.ask strong{width:100%}
+.ask button{flex:1;width:auto;margin:0}
+.qr{max-width:220px;margin:12px auto 0;background:#fff;border-radius:10px;overflow:hidden}
+.qr svg{display:block;width:100%;height:auto}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<header><h1>Warpsend</h1><p>Send files directly. Keep this page open.</p></header>
+<main id="card">
+<label id="drop"><input id="file" type="file" multiple><strong>Choose files</strong>or drag and drop them here</label>
+<input id="dir" type="file" webkitdirectory hidden><button id="pick">Choose a folder</button>
+<p id="total"></p>
+<ul id="list"></ul>
+<ul id="in"></ul>
+<button id="all" hidden>Save all to a folder</button>
+<div id="setup"><label for="to">Email recipients (optional)</label><input type="text" id="to" placeholder="ana@example.com, ben@example.com">
+<button id="send">Create link</button></div>
+<div id="out"></div>
+<p id="status" aria-live="polite"></p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+const mb = n => n < 1024 ? Math.round(n) + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : n < 1073741824 ? (n / 1048576).toFixed(1) + " MB" : (n / 1073741824).toFixed(2) + " GB";
+function paint(row, at, size) {
+  if (row.classList.contains("done")) row.classList.remove("done");
+  const now = Date.now();
+  if (!row.t0 || row.classList.contains("warn") || at < row.a0) { row.t0 = now; row.a0 = at; }
+  row.classList.remove("warn");
+  row.style.setProperty("--p", (size ? at / size * 100 : 100) + "%");
+  const speed = (at - row.a0) / Math.max((now - row.t0) / 1000, .001);
+  const left = Math.ceil((size - at) / speed);
+  row.querySelector("small").textContent = mb(at) + " of " + mb(size) + (speed > 0 && now - row.t0 > 1000 ? ", " + mb(speed) + "/s, " + (left < 60 ? left + " s" : Math.ceil(left / 60) + " min") + " left" : "");
+}
+function stall(row) {
+  if (!row || row.classList.contains("done") || !row.style.getPropertyValue("--p")) return;
+  row.classList.add("warn");
+  row.querySelector("small").textContent = "Paused, reconnecting";
+}
+function finish(row, text) {
+  row.classList.remove("warn");
+  row.classList.add("done");
+  row.style.setProperty("--p", "100%");
+  row.querySelector("small").textContent = text;
+  if (!row.querySelector(".check")) row.querySelector("span").insertAdjacentHTML("afterend", '<svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>');
+}
+const $ = id => document.getElementById(id);
+function el(tag, text) { const e = document.createElement(tag); e.textContent = text; return e; }
+const host = location.hash.slice(1), conns = new Set(), mine = new Map(), theirs = new Map();
+let peer, job = null, last = 0, conn, flying = false;
+const status = t => $("status").textContent = t;
+const offer = (c, id) => { const v = mine.get(id); c.send({ offer: id, name: v.name, size: v.file.size }); };
+const prune = () => document.querySelectorAll(".group").forEach(g => { if (!g.querySelector(".row")) g.remove(); });
+function group(list, path) {
+  const slash = path.lastIndexOf("/"), folder = path.slice(slash + 1);
+  const parent = slash < 0 ? $(list) : group(list, path.slice(0, slash));
+  const found = [...parent.children].find(li => li.dataset.folder === folder);
+  if (found) return found.querySelector("ul");
+  const li = el("li", ""), box = el("details", ""), head = el("summary", ""), ul = el("ul", "");
+  li.className = "group";
+  li.dataset.folder = folder;
+  head.append(el("strong", "📁 " + folder), el("small", ""));
+  if (list === "list" && !peer) {
+    const x = el("button", "✕");
+    x.className = "x";
+    x.title = "Remove";
+    x.setAttribute("aria-label", "Remove folder " + folder);
+    x.onclick = e => {
+      e.preventDefault();
+      mine.forEach((v, id) => { if (li.contains(v.row)) mine.delete(id); });
+      li.remove();
+      prune();
+    };
+    head.append(x);
+  }
+  if (list === "in") {
+    const b = el("button", "Download");
+    b.className = "zip";
+    b.onclick = e => { e.preventDefault(); saveFolder(path); };
+    head.append(b);
+  }
+  box.append(head, ul);
+  li.append(box);
+  // subfolders sit above the files inside their parent
+  parent.insertBefore(li, slash < 0 ? null : parent.querySelector(":scope > .row"));
+  return ul;
+}
+const queue = [];
+function saveFolder(path) {
+  const batch = { name: path.slice(path.lastIndexOf("/") + 1), items: [...theirs.values()].filter(i => i.name.startsWith(path + "/")) };
+  for (const i of batch.items) {
+    i.zip = batch;
+    if (i.blob || i === job) continue;
+    Object.assign(i, { at: 0, parts: [], saved: false, failed: false });
+    if (!queue.includes(i)) queue.push(i);
+  }
+  if (batch.items.every(i => i.blob)) makeZip(batch, path); else next();
+  batch.path = path;
+}
+// Uncompressed ZIP, built in the browser (limit: 4 GB and 65,535 files)
+const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+async function crc32(blob) {
+  let c = -1;
+  for (let at = 0; at < blob.size; at += 1048576)
+    for (const b of new Uint8Array(await blob.slice(at, at + 1048576).arrayBuffer())) c = CRC[(c ^ b) & 255] ^ (c >>> 8);
+  return (c ^ -1) >>> 0;
+}
+function record(fields) {
+  const v = new DataView(new ArrayBuffer(fields.reduce((n, f) => n + f[0], 0)));
+  let at = 0;
+  for (const [len, val] of fields) { len === 2 ? v.setUint16(at, val, true) : v.setUint32(at, val, true); at += len; }
+  return v.buffer;
+}
+async function makeZip(batch, path = batch.path) {
+  const parent = path.slice(0, path.lastIndexOf("/") + 1), body = [], index = [];
+  let offset = 0, size = 0;
+  for (const item of batch.items) {
+    const name = new TextEncoder().encode(item.name.slice(parent.length).split("/").filter(p => p && p !== "." && p !== "..").join("/"));
+    const crc = await crc32(item.blob), len = item.blob.size;
+    const common = [[2, 20], [2, 0x800], [2, 0], [2, 0], [2, 33], [4, crc], [4, len], [4, len], [2, name.length], [2, 0]];
+    body.push(record([[4, 0x04034b50], ...common]), name, item.blob);
+    index.push(record([[4, 0x02014b50], [2, 20], ...common, [2, 0], [2, 0], [2, 0], [4, 0], [4, offset]]), name);
+    offset += 30 + name.length + len;
+    size += 46 + name.length;
+  }
+  const count = batch.items.length;
+  const end = record([[4, 0x06054b50], [2, 0], [2, 0], [2, count], [2, count], [4, size], [4, offset], [2, 0]]);
+  const a = el("a", "");
+  a.href = URL.createObjectURL(new Blob([...body, ...index, end], { type: "application/zip" }));
+  a.download = batch.name + ".zip"; a.click();
+}
+function summarize(list) {
+  const items = [...(list === "list" ? mine.values() : theirs.values())];
+  $(list).querySelectorAll(".group").forEach(li => {
+    const inside = items.filter(v => li.contains(v.row));
+    const done = inside.filter(v => v.row.classList.contains("done")).length;
+    const text = inside.length + (inside.length === 1 ? " file, " : " files, ") + mb(inside.reduce((n, v) => n + (v.file ? v.file.size : v.size), 0)) + (done ? ", " + done + " done" : "");
+    const small = li.querySelector("summary small");
+    if (small.textContent !== text) small.textContent = text;
+  });
+}
+function makeRow(list, name, size) {
+  const row = el("li", "");
+  row.className = "row";
+  const cut = name.lastIndexOf("/") + 1, title = el("span", name.slice(cut));
+  row.title = name;
+  row.append(title, el("small", mb(size)));
+  if (cut) group(list, name.slice(0, cut - 1)).append(row);
+  else $(list).append(row);
+  return row;
+}
+function add(files) {
+  for (const file of files) {
+    const id = crypto.randomUUID(), name = file.path || file.webkitRelativePath || file.name, row = makeRow("list", name, file.size);
+    mine.set(id, { file, name, row, got: new Set() });
+    if (!peer || host === "") {
+      const x = el("button", "✕");
+      x.className = "x";
+      x.title = "Remove";
+      x.setAttribute("aria-label", "Remove " + file.name);
+      x.onclick = () => { mine.delete(id); row.remove(); prune(); };
+      if (!peer) row.append(x);
+    }
+    conns.forEach(c => offer(c, id));
+  }
+}
+$("file").onchange = e => { add(e.target.files); e.target.value = ""; };
+["dragover","dragleave","drop"].forEach(t => $("drop").addEventListener(t, e => {
+  e.preventDefault();
+  $("drop").classList.toggle("over", t === "dragover");
+  if (t !== "drop") return;
+  const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (entries.length) entries.forEach(walk); else add(e.dataTransfer.files);
+}));
+async function walk(entry) {
+  if (entry.isFile) return entry.file(f => { f.path = entry.fullPath.slice(1); add([f]); });
+  const reader = entry.createReader();
+  const read = () => reader.readEntries(list => { if (list.length) { list.forEach(walk); read(); } });
+  read();
+}
+new MutationObserver(() => {
+  const all = [...mine.values()].filter(v => v.row.isConnected);
+  $("total").textContent = all.length ? all.length + (all.length === 1 ? " file, " : " files, ") + mb(all.reduce((n, v) => n + v.file.size, 0)) : "";
+  summarize("list");
+}).observe($("list"), { childList: true, subtree: true });
+new MutationObserver(() => summarize("in")).observe($("in"), { childList: true, subtree: true });
+$("pick").onclick = () => $("dir").click();
+$("dir").onchange = e => { add(e.target.files); e.target.value = ""; };
+let dir = null;
+async function next() {
+  if (job) return;
+  const queued = queue.shift();
+  if (queued) {
+    queued.w = null; job = queued; queued.btn.disabled = true;
+    return ask();
+  }
+  if (!dir) return;
+  const item = [...theirs.values()].find(i => !i.saved && !i.failed);
+  if (!item) return;
+  job = item;
+  try {
+    const parts = item.name.split("/").filter(p => p && p !== "." && p !== "..");
+    const file = parts.pop();
+    let folder = dir;
+    for (const p of parts) folder = await folder.getDirectoryHandle(p, { create: true });
+    item.w = await (await folder.getFileHandle(file, { create: true })).createWritable();
+    if (job !== item) return item.w.abort();
+    item.btn.disabled = true;
+    ask();
+  } catch (e) {
+    item.failed = true;
+    item.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
+    job = null;
+    next();
+  }
+}
+$("all").onclick = async () => {
+  try { dir = await showDirectoryPicker({ mode: "readwrite" }); next(); } catch (e) {}
+};
+const ask = () => { if (job && job.conn.open) { last = Date.now(); job.conn.send({ get: job.id, at: job.at }); } };
+function pause() {
+  status("Paused, reconnecting");
+  document.querySelectorAll(".row").forEach(stall);
+}
+const approved = new Set(), blocked = new Set(), code = id => id.slice(-4).toUpperCase();
+let denied = false;
+function accept(c) {
+  conns.add(c);
+  status("Connected. You can both send files.");
+  mine.forEach((v, id) => offer(c, id));
+}
+function askToAllow(c) {
+  if (blocked.has(c.peer)) return c.close();
+  const allow = () => { approved.add(c.peer); c.send({ ok: true }); accept(c); };
+  if (approved.has(c.peer)) return allow();
+  const box = el("div", ""), yes = el("button", "Allow"), no = el("button", "Deny");
+  box.className = "ask";
+  box.append(el("strong", "Device " + code(c.peer) + " wants to connect"), yes, no);
+  yes.onclick = () => { box.remove(); if (c.open) allow(); };
+  no.onclick = () => { box.remove(); blocked.add(c.peer); c.send({ denied: true }); setTimeout(() => c.close(), 500); };
+  c.on("close", () => box.remove());
+  $("card").prepend(box);
+}
+function wire(c) {
+  c.on("open", () => {
+    if (!host) return askToAllow(c);
+    status("Waiting for approval. Your device code is " + code(peer.id));
+  });
+  c.on("close", () => { if (conns.delete(c) && !conns.size && !denied) pause(); last = 0; });
+  c.on("data", m => {
+    if (host && m.ok) return accept(c);
+    if (host && m.denied) { denied = true; return status("The sender declined the connection."); }
+    if (conns.has(c)) receive(c, m);
+  });
+}
+async function receive(c, m) {
+  if (m.stop) {
+    const v = mine.get(m.stop);
+    if (v) { v.row.classList.remove("warn", "done"); v.row.style.removeProperty("--p"); v.row.querySelector("small").textContent = "Cancelled by receiver"; }
+    return;
+  }
+  if (m.offer) {
+    const old = theirs.get(m.offer);
+    if (old) { old.conn = c; if (job && job.id === m.offer) { job.conn = c; ask(); } return; }
+    const item = { id: m.offer, name: m.name, size: m.size, conn: c, at: 0, parts: [] };
+    theirs.set(item.id, item);
+    item.row = makeRow("in", item.name, item.size);
+    const btn = item.btn = el("button", "Save");
+    btn.onclick = async () => {
+      if (job) return status("Wait for the current file to finish.");
+      try {
+        const w = window.showSaveFilePicker ? await (await showSaveFilePicker({ suggestedName: item.name.split("/").pop() })).createWritable() : null;
+        if (job) return;
+        item.w = w; job = item; btn.disabled = true; ask();
+      } catch (e) {}
+    };
+    item.row.append(btn);
+    $("all").hidden = !window.showDirectoryPicker;
+  } else if (m.get) {
+    const v = mine.get(m.get);
+    if (!v) return;
+    paint(v.row, m.at, v.file.size);
+    c.send({ chunk: m.get, at: m.at, buf: await v.file.slice(m.at, m.at + 524288).arrayBuffer() });
+  } else if (m.done) {
+    const v = mine.get(m.done);
+    if (!v) return;
+    v.got.add(c.peer);
+    if (v.got.size >= new Set([...conns].map(x => x.peer)).size) { finish(v.row, "Arrived"); celebrate(); }
+  } else if (m.chunk) {
+    last = Date.now();
+    const j = job;
+    if (!j || j.writing || m.chunk !== j.id || m.at !== j.at) return;
+    j.writing = true;
+    try {
+      if (j.w) await j.w.write(m.buf); else j.parts.push(m.buf);
+      if (job !== j) return;
+      j.at += m.buf.byteLength;
+      paint(j.row, j.at, j.size);
+      if (j.at < j.size) { j.writing = false; return ask(); }
+      if (j.w) await j.w.close();
+      else if (j.zip) j.blob = new Blob(j.parts);
+      else {
+        j.blob = new Blob(j.parts);
+        const a = el("a", "");
+        a.href = URL.createObjectURL(j.blob);
+        a.download = j.name.split("/").pop(); a.click();
+      }
+      j.saved = true;
+      j.btn.remove();
+      finish(j.row, j.w ? "Saved" : j.zip ? "Received" : "Sent to your downloads");
+      j.parts = [];
+      if (j.zip && j.zip.items.every(i => i.blob)) await makeZip(j.zip);
+      if (j.conn.open) j.conn.send({ done: j.id });
+      job = null;
+      celebrate();
+      next();
+    } catch (e) {
+      if (job !== j) return;
+      j.row.querySelector("small").textContent = "Couldn’t save: " + e.message;
+      j.failed = true;
+      job = null;
+      next();
+    }
+  }
+}
+const stop = el("button", "Cancel download");
+stop.hidden = true;
+$("card").append(stop);
+setInterval(() => { stop.hidden = !job; }, 200);
+stop.onclick = () => {
+  const j = job;
+  if (!j) return;
+  job = null; dir = null; queue.length = 0;
+  try { j.w?.abort().catch(() => {}); } catch (e) {}
+  Object.assign(j, { at: 0, parts: [], w: null, writing: false, zip: null });
+  j.btn.disabled = false;
+  if (!j.btn.isConnected) j.row.append(j.btn);
+  j.row.classList.remove("warn");
+  j.row.style.removeProperty("--p");
+  j.row.querySelector("small").textContent = "Cancelled";
+  if (j.conn.open) j.conn.send({ stop: j.id });
+};
+addEventListener("beforeunload", e => {
+  if (peer && (job || document.querySelector('#list .row:not(.done), #in .row[style*="--p"]:not(.done)'))) { e.preventDefault(); e.returnValue = ""; }
+});
+function celebrate() {
+  const pending = () => document.querySelector(".row:not(.done)");
+  if (flying || pending()) return;
+  flying = true;
+  setTimeout(async () => {
+    if (pending()) return flying = false;
+    const card = $("card"), clear = () => {
+      document.querySelectorAll(".row.done").forEach(r => r.remove());
+      prune();
+    };
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const r = card.getBoundingClientRect(), y = Math.min(r.top + r.height / 2, innerHeight / 2);
+      await card.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(.08)", borderRadius: "50%", opacity: 0 }], { duration: 600, easing: "ease-in", fill: "forwards" }).finished;
+      const ship = el("div", "🚀");
+      ship.style.cssText = "position:fixed;left:calc(50% - 40px);width:80px;text-align:center;font-size:56px;z-index:20;top:" + (y - 40) + "px";
+      document.body.append(ship);
+      await ship.animate([{ transform: "scale(.3) rotate(-45deg)" }, { transform: "scale(1.3) rotate(-45deg)", offset: .35 }, { transform: "translateY(-" + (y + 150) + "px) rotate(-45deg)", opacity: 0 }], { duration: 1500, easing: "ease-in", fill: "forwards" }).finished;
+      ship.remove();
+    }
+    clear();
+    card.getAnimations().forEach(a => a.cancel());
+    $("all").hidden = true;
+    card.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+    status("Sent. Ready for more files.");
+    flying = false;
+  }, 900);
+}
+function connect() {
+  const old = conn;
+  last = Date.now();
+  conn = peer.connect(host, { reliable: true });
+  if (old) { conns.delete(old); old.close(); }
+  wire(conn);
+}
+function start() {
+  peer = new Peer();
+  peer.on("error", pause);
+  setInterval(() => {
+    if (peer.destroyed) return;
+    if (peer.disconnected) return peer.reconnect();
+    if (host && !denied && conn && (!conn.open || (job && !job.writing)) && Date.now() - last > 30000) connect();
+  }, 5000);
+}
+addEventListener("offline", pause);
+addEventListener("online", () => { last = 0; });
+if (host) {
+  $("setup").hidden = true;
+  status("Connecting…");
+  start();
+  peer.on("open", () => { if (!conn) connect(); });
+} else $("send").onclick = () => {
+  $("setup").hidden = true;
+  $("list").querySelectorAll("button").forEach(x => x.remove());
+  status("Creating link…");
+  start();
+  peer.on("connection", wire);
+  peer.on("open", id => {
+    if ($("out").childElementCount) return;
+    const link = location.href.split("#")[0] + "#" + id;
+    const a = el("a", link); a.href = link; a.target = "_blank";
+    const copy = el("button", "Copy link");
+    copy.onclick = () => navigator.clipboard.writeText(link).then(() => copy.textContent = "Copied", () => copy.textContent = "Select the link and copy it");
+    const mail = el("a", "Email this link");
+    mail.className = "btn";
+    const to = $("to").value.split(/[,;\s]+/).filter(Boolean).map(encodeURIComponent).join(",");
+    mail.href = "mailto:?bcc=" + to + "&subject=Files&body=" + encodeURIComponent("Open this while my page is still open:\n" + link);
+    $("out").append(a, copy, mail);
+    if (window.qrcode) {
+      const q = qrcode(0, "M"), box = el("div", "");
+      q.addData(link); q.make();
+      box.className = "qr";
+      box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+      $("out").append(box);
+    }
+    status("Keep this page open.");
+  });
+};
+</script>
+<script>
+(() => {
+  const cv = document.getElementById("sky"), g = cv.getContext("2d");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const stars = Array.from({ length: 320 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random() }));
+  let px = -999, py = -999, ox = 0, oy = 0;
+  function draw(t = 0) {
+    const time = calm.matches ? 0 : t / 1000;
+    const w = innerWidth, h = innerHeight;
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    g.clearRect(0, 0, w, h);
+    ox += ((px < 0 ? 0 : px - w / 2) - ox) * .08;
+    oy += ((py < 0 ? 0 : py - h / 2) - oy) * .08;
+    for (const s of stars) {
+      const move = calm.matches ? 0 : s.z * .04;
+      const x = (s.x + time * (.012 + s.z * .03)) % 1 * w - ox * move, y = s.y * h - oy * move;
+      const near = calm.matches ? 0 : Math.max(0, 1 - Math.hypot(x - px, y - py) / 140);
+      g.fillStyle = "rgba(220,230,255," + Math.min(1, .3 + s.z * .5 + near + (calm.matches ? 0 : Math.sin(time * 2 + s.x * 50) * .25)) + ")";
+      g.beginPath(); g.arc(x, y, .5 + s.z * 1.3 + near * 2.5, 0, 7); g.fill();
+      if (near) { g.strokeStyle = "rgba(150,180,255," + near * .6 + ")"; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke(); }
+    }
+  }
+  addEventListener("pointermove", e => { px = e.clientX; py = e.clientY; });
+  document.documentElement.addEventListener("pointerleave", () => { px = py = -999; });
+  const loop = t => { draw(t); requestAnimationFrame(loop); };
+  requestAnimationFrame(loop);
+})();
+</script>
+<script>
+// Smooth open/close for folder groups
+document.addEventListener("click", e => {
+  const head = e.target.closest(".group summary");
+  if (!head || e.defaultPrevented || e.target.closest("button, a")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  e.preventDefault();
+  const d = head.parentElement;
+  const from = d.offsetHeight;
+  const opening = !d.open || d.dataset.closing === "1";
+  d.anim?.cancel();
+  d.open = true;
+  d.dataset.closing = opening ? "" : "1";
+  const to = opening ? d.offsetHeight : head.offsetHeight;
+  d.style.overflow = "hidden";
+  d.anim = d.animate({ height: [from + "px", to + "px"] }, { duration: 280, easing: "cubic-bezier(.4,0,.2,1)" });
+  d.anim.onfinish = () => {
+    d.open = opening;
+    d.dataset.closing = "";
+    d.style.overflow = "";
+  };
+});
+</script>
+</body>
+</html>
