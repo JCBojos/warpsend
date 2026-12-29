@@ -207,7 +207,7 @@ const $ = id => document.getElementById(id);
 function el(tag, text) { const e = document.createElement(tag); e.textContent = text; return e; }
 const host = location.hash.slice(1), conns = new Set(), mine = new Map(), theirs = new Map();
 let peer, job = null, last = 0, conn, flying = false;
-const status = t => $("status").textContent = t;
+const status = t => { $("status").textContent = t; $("status").hidden = false; };
 const bytesFor = (v, peerId) => v.got.has(peerId) ? v.file.size : v.ats.get(peerId) || 0;
 const slowest = v => conns.size ? Math.min(...[...conns].map(c => bytesFor(v, c.peer))) : 0;
 const offer = (c, id) => { const v = mine.get(id); c.send({ offer: id, name: v.name, size: v.file.size }); };
@@ -252,18 +252,42 @@ async function zipReady() {
   const ready = batches.filter(b => b.items.every(i => i.blob));
   batches = batches.filter(b => !ready.includes(b));
   for (const b of ready) {
-    await makeZip(b);
+    try { await makeZip(b); }
+    catch (e) {
+      status("Couldn’t make " + b.name + ".zip, saving its files one by one.");
+      b.items.forEach(i => download(i.blob, i.name));
+    }
     b.items.filter(i => !batches.some(o => o.items.includes(i))).forEach(drop);
   }
 }
+function download(blob, name) {
+  const a = el("a", "");
+  a.href = URL.createObjectURL(blob);
+  a.download = name.split("/").pop(); a.click();
+}
 function saveFolder(path) {
-  // an empty path means every file; files are saved one by one, never zipped
+  // an empty path means every file: one ZIP per top folder, loose files saved as they are
+  const sets = new Map();
   for (const i of theirs.values()) {
-    if ((path && !i.name.startsWith(path + "/")) || i.saved || i === job || queue.includes(i)) continue;
-    Object.assign(i, { at: 0, parts: [], failed: false });
-    queue.push(i);
+    if (path ? !i.name.startsWith(path + "/") : i.saved) continue;
+    const key = path || (i.name.includes("/") ? i.name.split("/")[0] : "");
+    if (!sets.has(key)) sets.set(key, []);
+    sets.get(key).push(i);
   }
-  next();
+  for (const [key, items] of sets) {
+    // the ZIP format used here holds less than 4 GB and 65,535 files
+    const fits = items.length < 65535 && items.reduce((n, i) => n + i.size + 200 + i.name.length * 6, 0) < 4294967295;
+    const batch = key && fits ? { path: key, name: key.slice(key.lastIndexOf("/") + 1), items } : null;
+    if (key && !fits) status(key + " is too big to ZIP, so its files are saved one by one.");
+    if (batch) batches = batches.filter(b => b.path !== key).concat(batch);
+    for (const i of items) {
+      i.zip = batch;
+      if ((batch && i.blob) || i === job || queue.includes(i)) continue;
+      Object.assign(i, { at: 0, parts: [], saved: false, failed: false });
+      queue.push(i);
+    }
+  }
+  zipReady().then(next);
 }
 // Uncompressed ZIP, built in the browser (limit: 4 GB and 65,535 files)
 const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
@@ -606,8 +630,8 @@ async function receive(c, m) {
       finish(j.row, j.w ? "Saved" : j.zip ? "Received" : "Sent to your downloads");
       j.parts = [];
       if (!batches.some(b => b.items.includes(j))) drop(j);
-      await zipReady();
       if (j.conn.open) j.conn.send({ done: j.id });
+      await zipReady();
       job = null;
       addOpen(j);
       celebrate();
@@ -730,7 +754,7 @@ function celebrate() {
     card.getAnimations().forEach(a => a.cancel());
     $("all").hidden = true;
     card.animate([{ opacity: 0 }, { opacity: 1 }], 300);
-    status("Sent. Ready for more files.");
+    status(host ? "All files received." : "Sent. Ready for more files.");
     flying = false;
   }, 900);
 }
