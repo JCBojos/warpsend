@@ -72,6 +72,25 @@ li.group{display:block;padding:0;position:relative}
 .ask button{flex:1;width:auto;margin:0}
 .qr{max-width:220px;margin:12px auto 0;background:#fff;border-radius:10px;overflow:hidden}
 .qr svg{display:block;width:100%;height:auto}
+.view{width:min(900px,calc(100% - 24px));max-height:92vh;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:16px;text-align:center}
+.view::backdrop{background:rgb(0 0 0/.75)}
+.view strong{display:block;margin-bottom:10px;overflow-wrap:anywhere}
+.view img,.view video{max-width:100%;max-height:65vh}
+.view audio,.view iframe{width:100%}
+.view iframe{height:65vh;border:0;background:#fff}
+.view pre{max-height:65vh;overflow:auto;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere}
+.linked{border:2px solid #16a34a;background:rgb(22 163 74/.12);border-radius:14px;padding:14px;margin-bottom:12px;text-align:center;animation:pop .4s ease-out}
+.linked>strong{display:block;color:#16a34a;font-size:1.15rem}
+.linked>small{color:var(--soft)}
+.pair{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:8px}
+.pair>div:not(.wire){flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.3}
+.pair b{display:block;font-size:2rem}
+.pair .wire{width:80px;height:4px;border-radius:2px;background:repeating-linear-gradient(90deg,#16a34a 0 8px,transparent 8px 14px);animation:flow .6s linear infinite}
+@keyframes flow{to{background-position:14px 0}}
+@keyframes pop{from{transform:scale(.85);opacity:0}}
+@media(prefers-reduced-motion:reduce){.linked,.pair .wire{animation:none}}
+.row button.open{order:1;background:var(--act);color:var(--on)}
+@media(max-width:520px){.row small{width:100%;margin:0}}
 </style>
 </head>
 <body>
@@ -274,7 +293,8 @@ async function next() {
     const file = parts.pop();
     let folder = dir;
     for (const p of parts) folder = await folder.getDirectoryHandle(p, { create: true });
-    item.w = await (await folder.getFileHandle(file, { create: true })).createWritable();
+    item.handle = await folder.getFileHandle(file, { create: true });
+    item.w = await item.handle.createWritable();
     if (job !== item) return item.w.abort();
     item.btn.disabled = true;
     ask();
@@ -352,6 +372,8 @@ async function ask() {
 }
 function pause() {
   status("Paused, reconnecting");
+  $("status").hidden = false;
+  document.querySelector(".peers").hidden = true;
   document.querySelectorAll(".row").forEach(stall);
 }
 // Browsers don't expose the owner's device name, only its type and sometimes its model
@@ -362,14 +384,38 @@ let device = kind + ", " + browser;
 navigator.userAgentData?.getHighEntropyValues(["model"]).then(d => { if (d.model) device = kind + " " + d.model + ", " + browser; }).catch(() => {});
 const approved = new Set(), blocked = new Set(), code = id => id.slice(-4).toUpperCase();
 let denied = false;
+const peers = el("div", "");
+peers.className = "peers";
+peers.setAttribute("aria-live", "polite");
+$("card").prepend(peers);
+const icon = name => /iPhone|iPad|Android/.test(name) ? "📱" : "💻";
+function showPeers() {
+  peers.replaceChildren(...[...conns].map(c => {
+    const name = String(c.label || "Other device").slice(0, 60);
+    const box = el("div", ""), pair = el("div", ""), title = el("strong", "You’re connected!");
+    box.className = "linked";
+    pair.className = "pair";
+    for (const [sym, who] of [[icon(device), "You"], ["", ""], [icon(name), name]]) {
+      const part = el("div", "");
+      if (sym) part.append(el("b", sym), el("small", who));
+      else part.className = "wire";
+      pair.append(part);
+    }
+    box.append(pair, title, el("small", "You can both send files now."));
+    return box;
+  }));
+  peers.hidden = !conns.size;
+  $("status").hidden = !!conns.size;
+}
 function accept(c) {
   conns.add(c);
   status("Connected. You can both send files.");
+  showPeers();
   mine.forEach((v, id) => offer(c, id));
 }
 function askToAllow(c) {
   if (blocked.has(c.peer)) return c.close();
-  const allow = () => { approved.add(c.peer); c.send({ ok: true }); accept(c); };
+  const allow = () => { approved.add(c.peer); c.label = c.metadata?.name; c.send({ ok: true, name: device }); accept(c); };
   if (approved.has(c.peer)) return allow();
   const box = el("dialog", ""), yes = el("button", "Allow"), no = el("button", "Deny");
   box.className = "ask";
@@ -386,9 +432,9 @@ function wire(c) {
     if (!host) return askToAllow(c);
     status("Waiting for approval. You appear as " + device + ", code " + code(peer.id));
   });
-  c.on("close", () => { if (conns.delete(c) && !conns.size && !denied) pause(); last = 0; });
+  c.on("close", () => { if (conns.delete(c)) { showPeers(); if (!conns.size && !denied) pause(); } last = 0; });
   c.on("data", m => {
-    if (host && m.ok) return accept(c);
+    if (host && m.ok) { c.label = m.name; return accept(c); }
     if (host && m.denied) { denied = true; return status("The sender declined the connection."); }
     if (conns.has(c)) receive(c, m);
   });
@@ -409,9 +455,10 @@ async function receive(c, m) {
     btn.onclick = async () => {
       if (job) return status("Wait for the current file to finish.");
       try {
-        const w = window.showSaveFilePicker ? await (await showSaveFilePicker({ suggestedName: item.name.split("/").pop() })).createWritable() : null;
+        const handle = window.showSaveFilePicker ? await showSaveFilePicker({ suggestedName: item.name.split("/").pop() }) : null;
+        const w = handle ? await handle.createWritable() : null;
         if (job) return;
-        item.w = w; job = item; btn.disabled = true; ask();
+        item.w = w; item.handle = handle; job = item; btn.disabled = true; ask();
       } catch (e) {}
     };
     item.row.append(btn);
@@ -468,6 +515,7 @@ async function receive(c, m) {
       else if (j.zip.items.every(i => i.blob)) { await makeZip(j.zip); j.zip.items.forEach(drop); }
       if (j.conn.open) j.conn.send({ done: j.id });
       job = null;
+      addOpen(j);
       celebrate();
       next();
     } catch (e) {
@@ -529,6 +577,39 @@ setInterval(async () => {
   try { lock = await navigator.wakeLock.request("screen"); lock.onrelease = () => { lock = null; }; } catch (e) {}
   locking = false;
 }, 1000);
+// Only these types are previewed; anything that could run as a page is shown as plain text
+const TYPES = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", bmp: "image/bmp", mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", m4a: "audio/mp4", pdf: "application/pdf" };
+for (const x of "txt md csv json log js css html php xml sql py".split(" ")) TYPES[x] = "text/plain";
+const typeOf = name => { const x = name.slice(name.lastIndexOf(".") + 1).toLowerCase(); return Object.hasOwn(TYPES, x) ? TYPES[x] : ""; };
+function addOpen(item) {
+  if (!typeOf(item.name) || item.row.querySelector(".open")) return;
+  const b = el("button", "Open");
+  b.className = "open";
+  b.onclick = () => preview(item);
+  item.row.append(b);
+}
+async function preview(item) {
+  const type = typeOf(item.name), box = el("dialog", ""), shut = el("button", "Close");
+  box.className = "view";
+  let url = "", body;
+  try {
+    const source = item.blob || await item.handle.getFile();
+    if (type === "text/plain") body = el("pre", await source.slice(0, 100000).text() + (source.size > 100000 ? "\n… first 100 KB shown" : ""));
+    else {
+      url = URL.createObjectURL(new Blob([source], { type }));
+      const kind = type.split("/")[0];
+      body = el(kind === "image" ? "img" : kind === "video" ? "video" : kind === "audio" ? "audio" : "iframe", "");
+      body.src = url;
+      body.controls = true;
+      body.title = body.alt = item.name;
+    }
+  } catch (e) { body = el("p", "Couldn’t open this file. Check your downloads."); }
+  shut.onclick = () => box.close();
+  box.onclose = () => { box.remove(); if (url) URL.revokeObjectURL(url); };
+  box.append(el("strong", item.name.split("/").pop()), body, shut);
+  document.body.append(box);
+  box.showModal();
+}
 function celebrate() {
   const pending = () => document.querySelector(".row:not(.done)");
   if (flying || pending()) return;
@@ -536,7 +617,7 @@ function celebrate() {
   setTimeout(async () => {
     if (pending()) return flying = false;
     const card = $("card"), clear = () => {
-      document.querySelectorAll(".row.done").forEach(r => r.remove());
+      document.querySelectorAll("#list .row.done").forEach(r => r.remove());
       prune();
     };
     if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
