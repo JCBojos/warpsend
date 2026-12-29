@@ -252,13 +252,37 @@ async function zipReady() {
   const ready = batches.filter(b => b.items.every(i => i.blob));
   batches = batches.filter(b => !ready.includes(b));
   for (const b of ready) {
-    try { await makeZip(b); }
+    try {
+      await makeZip(b);
+      const name = b.name + ".zip";
+      showZip("in", b.path, name, "Received");
+      for (const i of b.items) i.zipped = { zipped: b.path, name };
+      const c = b.items[0].conn;
+      if (c.open) c.send(b.items[0].zipped);
+    }
     catch (e) {
       status("Couldn’t make " + b.name + ".zip, saving its files one by one.");
       b.items.forEach(i => download(i.blob, i.name));
     }
     b.items.filter(i => !batches.some(o => o.items.includes(i))).forEach(drop);
   }
+}
+function showZip(list, path, name, word) {
+  const head = group(list, path).parentElement.querySelector("summary");
+  const line = head.querySelector(".zipname") || head.appendChild(el("small", ""));
+  line.className = "zipname";
+  line.textContent = "📦 " + name + " · " + word;
+  const b = el("button", "Show files");
+  b.style.cssText = "width:auto;min-height:36px;margin:4px 0 0;padding:4px 12px";
+  b.onclick = e => {
+    e.preventDefault();
+    const top = head.parentElement;
+    const open = !top.open;
+    [top, ...top.querySelectorAll("details")].forEach(d => { d.open = open; });
+    b.textContent = open ? "Hide files" : "Show files";
+  };
+  if (head.parentElement.open) b.textContent = "Hide files";
+  line.append(document.createElement("br"), b);
 }
 function download(blob, name) {
   const a = el("a", "");
@@ -550,6 +574,11 @@ function wire(c) {
   });
 }
 async function receive(c, m) {
+  if (m.zipped) {
+    // only label a folder this side really offered
+    if ([...mine.values()].some(v => v.name.startsWith(m.zipped + "/"))) showZip("list", m.zipped, String(m.name), "Sent");
+    return;
+  }
   if (m.stop) {
     const v = mine.get(m.stop);
     if (v) { v.ats.set(c.peer, 0); v.row.classList.remove("warn", "done"); v.row.style.removeProperty("--p"); v.row.querySelector("small").textContent = "Cancelled by receiver"; }
@@ -557,7 +586,7 @@ async function receive(c, m) {
   }
   if (m.offer) {
     const old = theirs.get(m.offer);
-    if (old) { old.conn = c; if (old.saved) c.send({ done: old.id }); if (job && job.id === m.offer) { job.conn = c; ask(); } return; }
+    if (old) { old.conn = c; if (old.saved) c.send({ done: old.id }); if (old.zipped) c.send(old.zipped); if (job && job.id === m.offer) { job.conn = c; ask(); } return; }
     const item = { id: m.offer, name: m.name, size: m.size, conn: c, at: 0, parts: [] };
     theirs.set(item.id, item);
     item.row = makeRow("in", item.name, item.size);
@@ -592,7 +621,7 @@ async function receive(c, m) {
     const v = mine.get(m.done);
     if (!v) return;
     v.got.add(c.peer);
-    if ([...conns].every(x => v.got.has(x.peer))) { finish(v.row, "Arrived"); celebrate(); }
+    if ([...conns].every(x => v.got.has(x.peer))) { finish(v.row, "Sent"); celebrate(); }
     else paint(v.row, slowest(v), v.file.size);
   } else if (m.chunk) {
     last = Date.now();
@@ -627,7 +656,7 @@ async function receive(c, m) {
       }
       j.saved = true;
       j.btn.remove();
-      finish(j.row, j.w ? "Saved" : j.zip ? "Received" : "Sent to your downloads");
+      finish(j.row, "Received");
       j.parts = [];
       if (!batches.some(b => b.items.includes(j))) drop(j);
       if (j.conn.open) j.conn.send({ done: j.id });
