@@ -49,7 +49,7 @@ li.done::before{background:rgb(22 163 74/.18);border-color:#16a34a}
 .check{width:22px;height:22px;fill:none;stroke:#16a34a;stroke-width:3;stroke-dasharray:30;animation:draw .3s ease-out}
 @keyframes draw{from{stroke-dashoffset:30}}
 @media(prefers-reduced-motion:reduce){#drop,li.row::before{transition:none}#drop.over{transform:none}.check{animation:none}}
-body{background:radial-gradient(ellipse at 20% 15%,#3b2175 0,transparent 55%),radial-gradient(ellipse at 85% 80%,#0f3d7a 0,transparent 55%),#070b1c;background-attachment:fixed}
+body{background:radial-gradient(ellipse at 20% 15%,#3b2175 0,transparent 55%),radial-gradient(ellipse at 85% 80%,#0f3d7a 0,transparent 55%),#070b1c}
 header h1{color:#fff}header p{color:#c7d2f5}
 #sky{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 #in:not(:empty)::before{content:"Files for you";font-weight:600}
@@ -154,7 +154,7 @@ li.row button.x,.group summary .x{background:none}
 footer{margin-top:18px;text-align:center;font-size:.9rem;color:#c7d2f5;line-height:1.6}
 footer strong{color:#fff}
 :root[data-theme="light"],:root[data-theme="light"] html{background:#eaf0fb}
-:root[data-theme="light"] body{background:radial-gradient(ellipse at 20% 15%,#d9ccff 0,transparent 55%),radial-gradient(ellipse at 85% 80%,#bfdcff 0,transparent 55%),#eef3fd;background-attachment:fixed}
+:root[data-theme="light"] body{background:radial-gradient(ellipse at 20% 15%,#d9ccff 0,transparent 55%),radial-gradient(ellipse at 85% 80%,#bfdcff 0,transparent 55%),#eef3fd}
 :root[data-theme="light"] header h1,:root[data-theme="light"] footer strong{color:#14213d}
 :root[data-theme="light"] header p,:root[data-theme="light"] footer{color:#44527a}
 :root[data-theme="light"] main{box-shadow:0 14px 40px rgb(37 60 130/.16)}
@@ -182,7 +182,7 @@ footer strong{color:#fff}
 @media (prefers-reduced-motion:reduce){#side,#shade{transition:none}}
 
 /* orbit redesign */
-main{border-radius:32px;background:color-mix(in srgb,var(--card) 88%,transparent);backdrop-filter:blur(14px)}
+main{border-radius:32px;background:var(--card)}
 #drop{width:min(230px,100%);aspect-ratio:1;margin:6px auto 16px;border-radius:50%;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:20px;background:radial-gradient(circle at 35% 25%,color-mix(in srgb,var(--act) 28%,var(--tint)),var(--tint) 70%);box-shadow:0 0 0 10px color-mix(in srgb,var(--act) 9%,transparent);animation:bob 6s ease-in-out infinite;transition:transform .25s,box-shadow .25s}
 #drop:hover,#drop.over{box-shadow:0 0 0 18px color-mix(in srgb,var(--act) 14%,transparent);transform:scale(1.04)}
 #drop.small{width:100%;aspect-ratio:auto;border-radius:99px;animation:none;box-shadow:none}
@@ -192,7 +192,7 @@ li.row,li.group,.sent{border-radius:18px}
 .stage{position:relative;height:320px;border-radius:26px;overflow:hidden;touch-action:pan-y;background:radial-gradient(circle,color-mix(in srgb,var(--act) 20%,transparent),transparent 65%),var(--tint)}
 .stage.over{outline:3px dashed var(--act);outline-offset:-6px}
 .stage svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-.stage line{stroke:var(--act);stroke-width:2;stroke-dasharray:3 9;stroke-linecap:round;animation:beam .8s linear infinite}
+.stage line{stroke:var(--act);stroke-width:2;stroke-dasharray:3 9;stroke-linecap:round}
 .ring{position:absolute;left:50%;top:50%;width:110px;height:110px;margin:-55px;border-radius:50%;border:1.5px solid var(--act);opacity:0;pointer-events:none;animation:ping 3.6s ease-out infinite}
 .ring:nth-of-type(2){animation-delay:1.2s}.ring:nth-of-type(3){animation-delay:2.4s}
 .stage .orb{position:absolute;width:84px;height:84px;min-height:0;margin:-42px;padding:5px;border-radius:50%;background:conic-gradient(#22c55e var(--p,0%),var(--line) 0);color:var(--ink);touch-action:none;cursor:grab;animation:bob 4s ease-in-out infinite,born .5s cubic-bezier(.2,1.6,.4,1)}
@@ -204,10 +204,19 @@ li.row,li.group,.sent{border-radius:18px}
 .ask{border-radius:30px;animation:born .4s cubic-bezier(.2,1.6,.4,1)}
 .ask::before{content:"📲";display:grid;place-content:center;width:84px;height:84px;margin:0 auto;border-radius:50%;background:var(--tint);font-size:2.2rem;box-shadow:0 0 0 8px color-mix(in srgb,var(--act) 18%,transparent);animation:bob 3s ease-in-out infinite}
 @keyframes bob{50%{translate:0 -8px}}
-@keyframes beam{to{stroke-dashoffset:-12}}
 @keyframes ping{0%{scale:.8;opacity:.6}100%{scale:3;opacity:0}}
 @keyframes born{from{scale:.2;opacity:0}}
 @media(prefers-reduced-motion:reduce){#drop,.stage .orb,.stage line,.ring,.ask,.ask::before{animation:none}}
+/* full screen preview */
+.view{width:100%;max-width:100%;height:100vh;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0;padding:12px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+.view[open]{display:flex;flex-direction:column;gap:10px}
+.view strong{margin:0}
+.view img,.view video,.view iframe,.view pre{flex:1;min-height:0;width:100%;max-width:100%;max-height:none;margin:0;object-fit:contain}
+.view audio{margin:auto 0}
+.view .bar{display:flex;gap:8px;margin-top:auto}
+.view .bar button,.view>button{margin:0}
+.view :fullscreen{background:#000;color:#fff;padding:0}
+.view pre:fullscreen{padding:20px}
 </style>
 </head>
 <body>
@@ -811,15 +820,14 @@ function progress(c) {
 function place() {
   const w = stage.clientWidth, h = stage.clientHeight, n = orbs.size;
   let i = 0;
-  lines.replaceChildren();
+  while (lines.childElementCount > n) lines.lastChild.remove();
+  while (lines.childElementCount < n) lines.append(document.createElementNS(NS, "line"));
   orbs.forEach((b, c) => {
-    const angle = -Math.PI / 2 + i++ * 2 * Math.PI / n;
+    const l = lines.children[i], angle = -Math.PI / 2 + i++ * 2 * Math.PI / n;
     const [fx, fy] = moved.get(c) || [.5 + Math.cos(angle) * .34, .5 + Math.sin(angle) * .32];
     const x = fx * w, y = fy * h;
     b.style.left = x + "px"; b.style.top = y + "px";
-    const l = document.createElementNS(NS, "line");
     Object.entries({ x1: w / 2, y1: h / 2, x2: x, y2: y }).forEach(([k, v]) => l.setAttribute(k, v));
-    lines.append(l);
   });
 }
 function draggable(b, c) {
@@ -838,7 +846,8 @@ function draggable(b, c) {
 function refresh() {
   orbs.forEach((b, c) => {
     const p = progress(c);
-    b.style.setProperty("--p", p + "%");
+    const tag = String(c.label || "Other device").slice(0, 60), shown = p ? p + "% " + tag : tag;
+    if (b.lastChild.textContent !== shown) { b.lastChild.textContent = shown; b.style.setProperty("--p", p + "%"); }
     b.classList.toggle("sel", picked === c);
     b.setAttribute("aria-label", String(c.label || "Other device") + ", " + p + "%");
   });
@@ -1118,11 +1127,45 @@ async function preview(item) {
       body.src = url;
       body.controls = true;
       body.title = body.alt = item.name;
+      if (kind === "video") {
+        body.playsInline = true;
+        // sound but no picture means this browser can't decode the video track
+        const video = body, warn = () => {
+          if (box.querySelector(".codec")) return;
+          const note = el("p", "This browser can’t show this video’s picture (common with iPhone HEVC videos). Save it and open it in VLC or another video player."), save = el("button", "Save video");
+          note.className = "codec";
+          save.type = "button";
+          save.onclick = () => download(source, item.name);
+          video.before(note);
+          note.after(save);
+          video.hidden = true;
+          video.pause();
+        };
+        video.onloadedmetadata = () => { if (!video.videoWidth) warn(); };
+        video.onerror = warn;
+      }
     }
   } catch (e) { body = el("p", "Couldn’t open this file. Check your downloads."); }
   shut.onclick = () => box.close();
   box.onclose = () => { box.remove(); if (url) URL.revokeObjectURL(url); };
-  box.append(el("strong", item.name.split("/").pop()), body, shut);
+  const bar = el("div", "");
+  bar.className = "bar";
+  // images, text and videos can also hide the browser's own bars
+  if (body.requestFullscreen && !["AUDIO", "P"].includes(body.tagName)) {
+    const full = el("button", "Full screen");
+    full.type = "button";
+    full.onclick = () => body.requestFullscreen().catch(() => {});
+    if (body.tagName === "IMG") body.onclick = () => document.fullscreenElement ? document.exitFullscreen() : full.click();
+    bar.append(full);
+  }
+  if (url && type === "application/pdf") {
+    const tab = el("button", "Open in new tab");
+    tab.type = "button";
+    tab.onclick = () => window.open(url, "_blank");
+    bar.append(tab);
+  }
+  bar.append(shut);
+  box.append(el("strong", item.name.split("/").pop()), body, bar);
   document.body.append(box);
   box.showModal();
 }
@@ -1241,7 +1284,7 @@ if (host) {
 (() => {
   const cv = document.getElementById("sky"), g = cv.getContext("2d");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const stars = Array.from({ length: 320 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random() }));
+  const stars = Array.from({ length: innerWidth < 600 ? 60 : 120 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random() }));
   let px = -999, py = -999, ox = 0, oy = 0;
   function draw(t = 0) {
     const time = calm.matches ? 0 : t / 1000;
@@ -1250,19 +1293,21 @@ if (host) {
     g.clearRect(0, 0, w, h);
     ox += ((px < 0 ? 0 : px - w / 2) - ox) * .08;
     oy += ((py < 0 ? 0 : py - h / 2) - oy) * .08;
+    const light = document.documentElement.dataset.theme === "light";
     for (const s of stars) {
       const move = calm.matches ? 0 : s.z * .04;
       const x = (s.x + time * (.012 + s.z * .03)) % 1 * w - ox * move, y = s.y * h - oy * move;
       const near = calm.matches ? 0 : Math.max(0, 1 - Math.hypot(x - px, y - py) / 140);
-      const light = document.documentElement.dataset.theme === "light";
-      g.fillStyle = (light ? "rgba(70,80,170," : "rgba(220,230,255,") + Math.min(1, .3 + s.z * .5 + near + (calm.matches ? 0 : Math.sin(time * 2 + s.x * 50) * .25)) + ")";
+            g.fillStyle = (light ? "rgba(70,80,170," : "rgba(220,230,255,") + Math.min(1, .3 + s.z * .5 + near + (calm.matches ? 0 : Math.sin(time * 2 + s.x * 50) * .25)) + ")";
       g.beginPath(); g.arc(x, y, .5 + s.z * 1.3 + near * 2.5, 0, 7); g.fill();
       if (near) { g.strokeStyle = "rgba(150,180,255," + near * .6 + ")"; g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke(); }
     }
   }
   addEventListener("pointermove", e => { px = e.clientX; py = e.clientY; });
   document.documentElement.addEventListener("pointerleave", () => { px = py = -999; });
-  const loop = t => { draw(t); requestAnimationFrame(loop); };
+  let prev = 0;
+  // about 30 frames a second is plenty for drifting stars
+  const loop = t => { if (t - prev > 32) { prev = t; draw(t); } requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
 })();
 </script>

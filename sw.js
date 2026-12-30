@@ -1,4 +1,4 @@
-const APP = "warpsend-v7";
+const APP = "warpsend-v10";
 const CDN = [
   "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js",
   "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"
