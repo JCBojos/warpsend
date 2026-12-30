@@ -131,6 +131,9 @@ li.row button:not(.x){order:1;background:var(--act);color:var(--on)}
 main{box-shadow:0 18px 50px rgb(0 0 0/.28);border:1px solid var(--line)}
 #drop::before{content:"⬆";display:block;width:52px;height:52px;margin:0 auto 10px;border-radius:50%;background:var(--act);color:var(--on);font-size:1.6rem;line-height:52px}
 #drop:hover{border-color:var(--act)}
+#drop.small{padding:10px}
+#drop.small::before,#drop.small span{display:none}
+#send:disabled{opacity:.45;cursor:not-allowed}
 button:not(:disabled):hover,.btn:hover{filter:brightness(1.08)}
 button:not(:disabled):active{translate:0 1px}
 #theme{position:fixed;top:max(12px,env(safe-area-inset-top));right:12px;width:44px;height:44px;min-height:44px;margin:0;padding:0;border-radius:50%;background:var(--card);color:var(--ink);border:1px solid var(--line);font-size:1.2rem;z-index:5}
@@ -157,6 +160,7 @@ footer strong{color:#fff}
 <ul id="list"></ul>
 <ul id="in"></ul>
 <button id="all" hidden>Download all</button>
+<button id="change" type="button" hidden>Change folder</button>
 <div id="setup"><button id="send">Create link</button>
 <details class="mail"><summary>Email the link too (optional)</summary><label for="to">Email addresses</label><input type="text" id="to" placeholder="ana@example.com, ben@example.com"></details></div>
 <div id="out"></div>
@@ -467,7 +471,17 @@ new MutationObserver(() => {
   const all = [...mine.values()].filter(v => v.row.isConnected);
   $("total").textContent = all.length ? all.length + (all.length === 1 ? " file, " : " files, ") + mb(all.reduce((n, v) => n + v.file.size, 0)) : "";
   summarize("list");
+  tidyPicker();
 }).observe($("list"), { childList: true, subtree: true });
+// phones don't drag and drop, and the box shrinks once something is chosen
+function tidyPicker() {
+  const any = $("list").children.length > 0;
+  $("send").disabled = !any;
+  $("drop").classList.toggle("small", any);
+  $("drop").querySelector("strong").textContent = any ? "Add more files" : "Choose files";
+  $("drop").querySelector("span").textContent = matchMedia("(pointer: coarse)").matches ? "from this device" : "or drag and drop them here";
+}
+tidyPicker();
 new MutationObserver(() => summarize("in")).observe($("in"), { childList: true, subtree: true });
 $("pick").onclick = () => $("dir").click();
 $("dir").onchange = e => { add(e.target.files); e.target.value = ""; };
@@ -528,6 +542,7 @@ async function next() {
       }
       ask();
     } catch (e) {
+      forgetFolder(e);
       queued.row.querySelector("small").textContent = "Couldn’t save: " + why(e);
       Object.assign(queued, { failed: true, handle: null, writing: false });
       queued.btn.disabled = false;
@@ -556,6 +571,7 @@ async function next() {
     item.btn.disabled = true;
     ask();
   } catch (e) {
+    forgetFolder(e);
     item.writing = false;
     item.failed = true;
     item.row.querySelector("small").textContent = "Couldn’t save: " + why(e);
@@ -563,12 +579,25 @@ async function next() {
     next();
   }
 }
+$("change").onclick = () => pickFolder().catch(() => {});
 $("all").onclick = async () => {
   // computers: pick a folder once. Phones: each file goes to Downloads.
   if (!window.showDirectoryPicker) return saveFolder("");
-  try { dir = await showDirectoryPicker({ mode: "readwrite" }); theirs.forEach(i => { i.failed = false; }); same = null; next(); } catch (e) {}
+  try { dir = saveTo || await pickFolder(); theirs.forEach(i => { i.failed = false; }); same = null; next(); } catch (e) {}
 };
 const PIECE = 524288, AHEAD = 6;
+let saveTo = null; // chosen once, then reused until the page closes
+async function pickFolder() {
+  saveTo = await showDirectoryPicker({ id: "save", mode: "readwrite" });
+  $("change").textContent = "Saving to “" + saveTo.name + "”. Change folder";
+  $("change").hidden = false;
+  return saveTo;
+}
+function forgetFolder(e) {
+  if (e.name !== "NotFoundError" && e.name !== "NotAllowedError") return;
+  saveTo = dir = null;
+  $("change").hidden = true;
+}
 function why(e) {
   if (e.name === "QuotaExceededError") return "not enough free space on this device";
   if (e.name === "NotAllowedError") return "permission to save was not given";
@@ -728,7 +757,7 @@ async function receive(c, m) {
       if (job === item || queue.includes(item)) return;
       if (!window.showDirectoryPicker && !roomFor([item])) return;
       try {
-        const folder = window.showDirectoryPicker ? await showDirectoryPicker({ id: "save", mode: "readwrite" }) : null;
+        const folder = window.showDirectoryPicker ? saveTo || await pickFolder() : null;
         if (job === item || queue.includes(item) || item.saved) return;
         // one file transfers at a time, the others wait their turn
         if (!job && !queue.length) same = null;
