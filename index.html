@@ -218,6 +218,7 @@ function stall(row) {
   row.querySelector("small").textContent = "Paused, reconnecting";
 }
 function finish(row, text) {
+  if (!row.classList.contains("done")) remember(row, text);
   row.classList.remove("warn");
   row.classList.add("done");
   row.style.setProperty("--p", "100%");
@@ -225,6 +226,19 @@ function finish(row, text) {
   if (!row.querySelector(".check")) row.querySelector("span").insertAdjacentHTML("afterend", '<svg class="check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>');
 }
 const $ = id => document.getElementById(id);
+// transfer history: names and sizes only, kept in this browser
+function past() { try { return JSON.parse(localStorage.getItem("history")) || []; } catch (e) { return []; } }
+function remember(row, how) {
+  const v = [...mine.values(), ...theirs.values()].find(x => x.row === row);
+  if (!v) return;
+  try { localStorage.setItem("history", JSON.stringify([{ name: v.name, size: v.file ? v.file.size : v.size, how, at: Date.now() }, ...past()].slice(0, 50))); } catch (e) {}
+  showPast();
+}
+function showPast() {
+  const list = past(), box = $("history");
+  box.hidden = !list.length;
+  box.querySelector("ul").replaceChildren(...list.map(h => el("li", h.how + ": " + h.name + " · " + mb(h.size) + " · " + new Date(h.at).toLocaleString())));
+}
 function el(tag, text) { const e = document.createElement(tag); e.textContent = text; return e; }
 const host = location.hash.slice(1), conns = new Set(), mine = new Map(), theirs = new Map();
 let peer, job = null, last = 0, conn, flying = false;
@@ -420,6 +434,27 @@ $("file").onchange = e => { add(e.target.files); e.target.value = ""; };
   const entries = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
   if (entries.length) entries.forEach(walk); else add(e.dataTransfer.files);
 }));
+const history_ = el("details", ""), wipe = el("button", "Clear history");
+history_.id = "history";
+wipe.type = "button";
+wipe.onclick = () => { try { localStorage.removeItem("history"); } catch (e) {} showPast(); };
+history_.append(el("summary", "Transfer history"), el("ul", ""), wipe);
+$("card").append(history_);
+showPast();
+// offline opening, and files handed over by the Android share menu
+navigator.serviceWorker?.register("sw.js").catch(() => {});
+async function takeShared() {
+  if (!new URLSearchParams(location.search).has("shared")) return;
+  history.replaceState(null, "", location.pathname);
+  const cache = await caches.open("shared"), files = [];
+  for (const key of await cache.keys()) {
+    const r = await cache.match(key);
+    files.push(new File([await r.blob()], decodeURIComponent(r.headers.get("x-name")), { type: r.headers.get("content-type") }));
+    await cache.delete(key);
+  }
+  add(files);
+}
+addEventListener("load", takeShared);
 // a file dropped outside the box must not open it and end the session
 ["dragover", "drop"].forEach(t => addEventListener(t, e => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }));
 async function walk(entry) {
